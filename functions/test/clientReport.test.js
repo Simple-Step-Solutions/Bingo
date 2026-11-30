@@ -57,7 +57,7 @@ test('long and odd values are trimmed rather than trusted', () => {
 });
 
 test('email failures record whether it was sign in or sign up', () => {
-  for (const method of ['signin', 'signup']) {
+  for (const method of ['signin', 'signup', 'resend']) {
     const out = sanitizeReport({ kind: 'auth_email', code: 'auth/invalid-credential', context: { method } });
     assert.equal(out.context.method, method);
   }

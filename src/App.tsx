@@ -4,6 +4,8 @@ import { onAuthStateChanged, sendEmailVerification } from 'firebase/auth';
 import { doc, collection, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { UserProfile, AppSettings, Business, Town } from './types';
+import { reportIssue, errorParts } from './lib/clientLog';
+import { resendVerificationError } from './lib/authErrors';
 
 // Pages
 import { Dashboard } from './pages/Dashboard';
@@ -49,6 +51,8 @@ function App() {
   const [showTour, setShowTour] = useState(false);
   const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
   const verifyPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resend, setResend] = useState<{ ok: boolean; text: string } | null>(null);
   const { showPrompt: showNotifPrompt, requestPermission, dismissPrompt } = usePushNotifications(user?.uid);
 
   useEffect(() => {
@@ -196,13 +200,37 @@ function App() {
             We sent a verification link to <strong className="text-neutral-900">{auth.currentUser?.email}</strong>. Click the link to activate your account. If you don't see it, check your spam folder.
           </p>
           <div className="space-y-3">
+            {resend && (
+              <p
+                role="status"
+                className={`text-xs font-bold leading-relaxed p-3 rounded-2xl ${resend.ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'}`}
+              >
+                {resend.text}
+              </p>
+            )}
             <button
+              disabled={resending}
               onClick={async () => {
-                if (auth.currentUser) await sendEmailVerification(auth.currentUser);
+                if (!auth.currentUser) return;
+                // This used to await with no catch and no confirmation, so a
+                // throttled resend did nothing visible and players concluded the
+                // button was broken.
+                setResending(true);
+                setResend(null);
+                try {
+                  await sendEmailVerification(auth.currentUser);
+                  setResend({ ok: true, text: 'Sent. Check your inbox and junk folder.' });
+                } catch (err) {
+                  const parts = errorParts(err);
+                  reportIssue('auth_email', { ...parts, method: 'resend' });
+                  setResend({ ok: false, text: resendVerificationError(parts.code) });
+                } finally {
+                  setResending(false);
+                }
               }}
-              className="w-full border border-neutral-200 text-neutral-700 py-3 rounded-2xl text-sm font-bold hover:border-neutral-400 transition-all"
+              className="w-full border border-neutral-200 text-neutral-700 py-3 rounded-2xl text-sm font-bold hover:border-neutral-400 transition-all disabled:opacity-50"
             >
-              Resend verification email
+              {resending ? 'Sending...' : 'Resend verification email'}
             </button>
             <button
               onClick={() => { if (verifyPollRef.current) clearInterval(verifyPollRef.current); auth.signOut(); }}

@@ -81,3 +81,22 @@ export const emailAuthError = (code: string | undefined, mode: EmailAuthMode): E
       return { text: mode === 'signup' ? 'Could not create your account. Please try again.' : 'Could not sign you in. Please try again.' };
   }
 };
+
+/**
+ * A failed "resend verification email".
+ *
+ * Firebase throttles these hard: a second request within about a minute comes
+ * back auth/too-many-requests. The first email is still valid then, so the
+ * message points at the inbox (and junk, where business mail filters often put
+ * it) instead of implying nothing was ever sent.
+ */
+export const resendVerificationError = (code: string | undefined): string => {
+  switch (code) {
+    case 'auth/too-many-requests':
+      return 'We already sent you a link a moment ago. Check your inbox and junk folder, or wait a few minutes and try again.';
+    case 'auth/network-request-failed':
+      return 'Could not connect. Check your signal and try again.';
+    default:
+      return 'Could not send the email. Please try again in a few minutes.';
+  }
+};

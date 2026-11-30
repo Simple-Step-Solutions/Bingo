@@ -17,7 +17,7 @@ import { InstallButton } from '../components/InstallButton';
 import { OpenInBrowser } from '../components/OpenInBrowser';
 import { currentBrowser } from '../lib/browserEnv';
 import { reportIssue, errorParts, type IssueKind, type IssueDetails } from '../lib/clientLog';
-import { friendlyAuthError, shouldRetryWithRedirect, emailAuthError, type EmailAuthError } from '../lib/authErrors';
+import { friendlyAuthError, shouldRetryWithRedirect, emailAuthError, resendVerificationError, type EmailAuthError } from '../lib/authErrors';
 
 interface AuthProps {
   onAuthSuccess: () => void;
@@ -74,6 +74,7 @@ export const Auth: React.FC<AuthProps> = () => {
     </div>
   ) : null;
   const [resetSent, setResetSent] = useState(false);
+  const [resendSent, setResendSent] = useState(false);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
 
   // Email/Password state
@@ -260,16 +261,25 @@ export const Auth: React.FC<AuthProps> = () => {
                 </p>
 
                 {errorNote}
+                {resendSent && !error && (
+                  <p role="status" className="bg-green-50 text-green-700 p-4 rounded-2xl mb-6 text-xs font-bold">
+                    Sent. Check your inbox and junk folder.
+                  </p>
+                )}
 
                 <div className="space-y-4">
                   <button
                     onClick={async () => {
                       setError(null);
+                      setResendSent(false);
                       try {
                         const currentUser = auth.currentUser;
-                        if (currentUser) await sendEmailVerification(currentUser);
+                        if (currentUser) {
+                          await sendEmailVerification(currentUser);
+                          setResendSent(true);
+                        }
                       } catch (err) {
-                        fail('auth_email', err, errorParts(err).message || 'Failed to resend verification email.');
+                        fail('auth_email', err, resendVerificationError(errorParts(err).code), { method: 'resend' });
                       }
                     }}
                     className="w-full bg-[var(--color-primary)] text-white py-5 rounded-2xl font-bold text-sm transition-all shadow-lg flex items-center justify-center gap-3 active:scale-95"
