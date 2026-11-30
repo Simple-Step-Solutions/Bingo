@@ -19,7 +19,7 @@ export interface IssueDetails {
   code?: string;
   message?: string;
   fn?: string;
-  method?: 'popup' | 'redirect' | 'blocked' | 'signin' | 'signup';
+  method?: 'popup' | 'redirect' | 'blocked' | 'signin' | 'signup' | 'resend';
   reason?: 'ios' | 'in_app' | 'no_prompt' | 'dismissed';
 }
 
