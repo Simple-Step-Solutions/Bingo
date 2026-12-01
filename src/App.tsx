@@ -7,6 +7,7 @@ import { UserProfile, AppSettings, Business, Town } from './types';
 import { reportIssue, errorParts } from './lib/clientLog';
 import { resendVerificationError } from './lib/authErrors';
 import { signOutAndClearCache, reloadWhenSignedOutElsewhere } from './lib/signOut';
+import { refreshClaimsIfStale } from './lib/roleClaims';
 
 // Pages
 import { Dashboard } from './pages/Dashboard';
@@ -112,6 +113,7 @@ function App() {
           if (docSnap.exists()) {
             const profile = docSnap.data() as UserProfile;
             setUser(profile);
+            void refreshClaimsIfStale(firebaseUser, profile);
             if (!profileReady) {
               profileReady = true;
               checkReady();
