@@ -8,6 +8,7 @@ const { db, callableOpts } = require('./lib/db');
 const { requireVerifiedEmail, requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { consume } = require('./lib/ratelimit');
 const { claimDecision, claimRequestId } = require('./lib/claims');
+const { checkInviteEmail } = require('./lib/inviteEmail');
 
 /**
  * Invites (Phase 2e).
@@ -168,9 +169,11 @@ exports.createInvite = onCall(callableOpts(), async (request) => {
       emailHint = (secret.exists && secret.data().loginEmail) || null;
     }
   }
-  if (emailHint != null && (typeof emailHint !== 'string' || emailHint.length > 254)) {
-    throw new HttpsError('invalid-argument', 'That email does not look right.');
-  }
+  // A chamber invite must name the person it is for. Without one the link was
+  // a bearer token for chamber staff. See lib/inviteEmail.js.
+  const checked = checkInviteEmail(role, emailHint);
+  if (checked.error) throw new HttpsError('invalid-argument', checked.error);
+  emailHint = checked.emailHint;
 
   const { token, expiresAt } = await issueInvite({ role, businessId, businessName, emailHint, uid, profile });
 

@@ -34,7 +34,16 @@ export const InviteManager: React.FC<InviteManagerProps> = ({ businesses, curren
     return unsub;
   }, []);
 
+  // A chamber link with no email would make whoever opens it first chamber
+  // staff. The server refuses one; this says why before it gets that far.
+  const emailRequired = role === 'chamber';
+  const missingEmail = emailRequired && !emailHint.trim();
+
   const handleGenerate = async () => {
+    if (missingEmail) {
+      setError('Enter the email address of the person you are inviting. Only that address can use a chamber staff link.');
+      return;
+    }
     setLoading(true);
     setError(null);
     setGeneratedToken(null);
@@ -147,19 +156,29 @@ export const InviteManager: React.FC<InviteManagerProps> = ({ businesses, curren
         )}
 
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-widest text-neutral-400 mb-2">Email hint (optional)</label>
+          <label htmlFor="invite-email" className="block text-[10px] font-bold uppercase tracking-widest text-neutral-400 mb-2">
+            {emailRequired ? 'Email (required)' : 'Email hint (optional)'}
+          </label>
           <input
+            id="invite-email"
             type="email"
             placeholder="person@example.com"
             value={emailHint}
+            required={emailRequired}
+            aria-describedby={emailRequired ? 'invite-email-help' : undefined}
             onChange={e => setEmailHint(e.target.value)}
             className="w-full border border-neutral-200 rounded-xl px-4 py-3 text-sm font-medium bg-neutral-50 outline-none focus:ring-2 focus:ring-neutral-900 transition-all"
           />
+          {emailRequired && (
+            <p id="invite-email-help" className="text-[10px] text-neutral-500 mt-2 leading-relaxed">
+              Chamber staff links only work for this address. The person must sign in with it.
+            </p>
+          )}
         </div>
 
         <button
           onClick={handleGenerate}
-          disabled={loading}
+          disabled={loading || missingEmail}
           className="w-full bg-[var(--color-primary)] text-white py-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 shadow-lg"
         >
           {loading ? <Loader2 className="animate-spin" size={16} /> : <Link2 size={16} />}
