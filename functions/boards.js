@@ -4,6 +4,7 @@ const { getAuth } = require('firebase-admin/auth');
 
 const { db, callableOpts } = require('./lib/db');
 const { requireVerifiedEmail, requireRole, writeAudit } = require('./lib/guards');
+const { consume } = require('./lib/ratelimit');
 const { generateBingoBoard, businessesNeededFor, migratableLegacyBoard } = require('./lib/board');
 const { getActiveEvent, boardIdFor } = require('./lib/events');
 
@@ -99,23 +100,30 @@ exports.ensureBoard = onCall(callableOpts({ maxInstances: 20 }), async (request)
 });
 
 /**
- * Regenerate. A player may reroll their own board; chamber may reroll anyone's.
+ * Regenerate (reroll) a board. Chamber and admin only.
  *
- * Rerolling wipes progress, so it refuses once the player has completions
- * unless a chamber account is doing it deliberately. Previously this was a
- * client-side setDoc with no guard at all, so a player could reroll away from a
- * board they had not finished and keep their completions, which double-counted
- * businesses toward the raffle threshold.
+ * Players do not get rerolls: the owner's rule is that only the Chamber changes
+ * a board. A self-reroll let a player discard a board with awkward squares
+ * until one landed in a single strip mall. A player's first board comes from
+ * ensureBoard, which is unaffected, and a player who needs a new one (moved
+ * town, wrong town at signup) asks the Chamber, who use this or Reset Board.
+ *
+ * Chamber may reroll anyone's board. Its own board still refuses once it has
+ * completions, so a staff account playing the game cannot abandon a board while
+ * keeping credit for visits already made.
+ *
+ * Previously this was a client-side setDoc with no guard at all, so a player
+ * could reroll away from a board they had not finished and keep their
+ * completions, which double-counted businesses toward the raffle threshold.
  */
 exports.regenerateBoard = onCall(callableOpts({ maxInstances: 20 }), async (request) => {
-  const auth = requireVerifiedEmail(request);
-  const targetUid = (request.data && request.data.uid) || auth.uid;
+  const { uid: actorUid, role: actorRole, profile: actorProfile } = await requireRole(request, 'chamber');
 
-  let actorRole = 'player';
-  if (targetUid !== auth.uid) {
-    const { role } = await requireRole(request, 'chamber');
-    actorRole = role;
-  }
+  // Modest: a support session rerolls a handful of boards, not hundreds.
+  await consume(`reroll_${actorUid}`, { limit: 20, windowSeconds: 600 });
+
+  const requested = request.data && request.data.uid;
+  const targetUid = typeof requested === 'string' && requested ? requested : actorUid;
 
   const userSnap = await db().collection('users').doc(targetUid).get();
   if (!userSnap.exists) throw new HttpsError('not-found', 'No such player.');
@@ -126,29 +134,26 @@ exports.regenerateBoard = onCall(callableOpts({ maxInstances: 20 }), async (requ
   const boardId = boardIdFor(event.id, targetUid);
 
   const completionsSnap = await db().collection('completions').where('userId', '==', targetUid).get();
-  const completions = {
-    empty: completionsSnap.docs.every(d => (d.data().eventId || 'legacy') !== event.id),
-    size: completionsSnap.docs.filter(d => (d.data().eventId || 'legacy') === event.id).length,
-  };
-  if (!completions.empty && targetUid === auth.uid) {
+  const completionsThisEvent = completionsSnap.docs
+    .filter(d => (d.data().eventId || 'legacy') === event.id).length;
+  if (completionsThisEvent > 0 && targetUid === actorUid) {
     throw new HttpsError('failed-precondition',
-      'You have already verified visits on this board, so it cannot be rerolled. Ask the Chamber if you need a new one.');
+      'You have already verified visits on this board, so it cannot be rerolled. Reset your progress from the admin panel first.');
   }
 
   const board = await buildBoard(targetUid, profile, event);
   await db().collection('boards').doc(boardId).set(board);
 
-  if (targetUid !== auth.uid) {
-    await writeAudit({
-      actorUid: auth.uid,
-      actorEmail: auth.token.email || '',
-      actorRole,
-      action: 'regenerate_board',
-      targetUid,
-      targetEmail: profile.email || '',
-      details: { size: board.size, completionsAtReroll: completions.size },
-    });
-  }
+  // Every reroll is a staff action now, so every one is attributed.
+  await writeAudit({
+    actorUid,
+    actorEmail: (actorProfile && actorProfile.email) || '',
+    actorRole,
+    action: 'regenerate_board',
+    targetUid,
+    targetEmail: profile.email || '',
+    details: { size: board.size, completionsAtReroll: completionsThisEvent, eventId: event.id },
+  });
 
   return { cells: board.cells, size: board.size, incomplete: board.incomplete };
 });
