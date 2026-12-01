@@ -46,23 +46,33 @@ exports.enterRaffle = onCall(callableOpts(), async (request) => {
   // replayed call fail atomically; the query catches entries made through the
   // old client path, which used random ids.
   const entryRef = db().collection('raffle_entries').doc(raffleEntryId(event.id, uid));
-  await db().runTransaction(async (tx) => {
-    const mine = await tx.get(db().collection('raffle_entries').where('userId', '==', uid));
-    const already = mine.docs.some(d => (d.data().eventId || 'legacy') === event.id);
-    if (already) throw new HttpsError('already-exists', "You've already entered this raffle.");
-
-    tx.create(entryRef, {
-      userId: uid,
-      eventId: event.id,
-      // From the profile, never from the request: these are what the chamber
-      // sees when it reads out a winner.
-      userName: profile.displayName || profile.email || '',
-      userEmail: profile.email || '',
-      completionsCount: completions,
-      timestamp: new Date().toISOString(),
-      createdAt: FieldValue.serverTimestamp(),
+  try {
+    await db().runTransaction(async (tx) => {
+      const mine = await tx.get(db().collection('raffle_entries').where('userId', '==', uid));
+      const already = mine.docs.some(d => (d.data().eventId || 'legacy') === event.id);
+      if (already) throw new HttpsError('already-exists', "You've already entered this raffle.");
+  
+      tx.create(entryRef, {
+        userId: uid,
+        eventId: event.id,
+        // From the profile, never from the request: these are what the chamber
+        // sees when it reads out a winner.
+        userName: profile.displayName || profile.email || '',
+        userEmail: profile.email || '',
+        completionsCount: completions,
+        timestamp: new Date().toISOString(),
+        createdAt: FieldValue.serverTimestamp(),
+      });
     });
-  });
+  } catch (err) {
+    // Two taps racing: the loser's create fails at commit with ALREADY_EXISTS,
+    // which would otherwise surface as a generic "internal" error even though
+    // the entry exists.
+    if (err.code === 6 || /already exists/i.test(err.message || '')) {
+      throw new HttpsError('already-exists', "You've already entered this raffle.");
+    }
+    throw err;
+  }
 
   return { ok: true, id: entryRef.id };
 });

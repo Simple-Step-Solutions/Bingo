@@ -220,7 +220,10 @@ exports.migrateToEvents = onCall(callableOpts({ timeoutSeconds: 540 }), async (r
     for (let i = 0; i < snap.docs.length; i += 400) {
       const batch = db().batch();
       for (const d of snap.docs.slice(i, i + 400)) {
-        if (d.data().eventId) continue;
+        // 'legacy' is what the server wrote while no real event existed, so it
+        // belongs to this migration just like a document with no eventId.
+        const current = d.data().eventId;
+        if (current && current !== 'legacy') continue;
         batch.set(d.ref, { eventId }, { merge: true });
         n += 1;
       }
