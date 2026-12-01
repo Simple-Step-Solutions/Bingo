@@ -223,6 +223,7 @@ const admin = require('./admin');
 
 exports.setUserRole = admin.setUserRole;
 exports.drawRaffleWinner = admin.drawRaffleWinner;
+exports.enterRaffle = require('./raffle').enterRaffle;
 exports.redeemWin = admin.redeemWin;
 exports.reviewSuspiciousActivity = admin.reviewSuspiciousActivity;
 exports.adminResetUser = admin.adminResetUser;

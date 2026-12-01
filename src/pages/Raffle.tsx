@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Trophy, Ticket, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { collection, query, where, onSnapshot, addDoc, doc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { enterRaffle as enterRaffleCall, errorMessage } from '../services/api';
 import { UserProfile, AppSettings, RaffleEntry, Completion } from '../types';
 import { formatWhen } from '../lib/time';
 
@@ -54,18 +55,13 @@ export const Raffle: React.FC<RaffleProps> = ({ user }) => {
     setSubmitting(true);
     setError(null);
     try {
-      await addDoc(collection(db, 'raffle_entries'), {
-        userId: user.uid,
-        userName: user.displayName || user.email,
-        userEmail: user.email,
-        timestamp: new Date().toISOString(),
-        completionsCount: completions.length
-      });
+      // Server-side: the rules no longer let a client write raffle_entries.
+      await enterRaffleCall({});
       setSuccess(true);
       setTimeout(() => setSuccess(false), 5000);
     } catch (err) {
       console.error('Error entering raffle:', err);
-      setError('Failed to enter raffle. Please try again.');
+      setError(errorMessage(err, 'Failed to enter raffle. Please try again.'));
     } finally {
       setSubmitting(false);
     }

@@ -79,14 +79,23 @@ service cloud.firestore {
     // Fields a user may change on their own profile. Deliberately
     // excludes role, businessId, and email.
     //
-    // bingoBoard and boardSize are still here because a client running
-    // a cached bundle may still write them. They are ignored: the game
-    // reads boards/{uid}, which no client can write. They come out in
-    // step 8 along with the document fallback.
+    // bingoBoard is here only so the Profile "reset board" button can
+    // CLEAR it (selfBoardWriteOk). A player may never write a board into
+    // it: ensureBoard used to copy this field into boards/{uid}, so a
+    // player-written board became their real board and a 1x1 board won
+    // on a single scan. boardSize is not self-editable at all.
     function selfEditableKeys() {
       return ['displayName', 'town', 'currentLocation', 'lastActive', 'lastReadAt',
               'fcmTokens', 'onboardingComplete', 'tourCompleted', 'roleSelected',
-              'bingoBoard', 'boardSize'];
+              'bingoBoard'];
+    }
+
+    // Untouched, or cleared to empty. Checked against affected() so a
+    // legacy account that still carries an old board can keep editing
+    // its other profile fields.
+    function selfBoardWriteOk() {
+      return !affected().hasAny(['bingoBoard'])
+        || request.resource.data.get('bingoBoard', []).size() == 0;
     }
 
     // Fields chamber staff may override on another profile.
@@ -118,7 +127,8 @@ service cloud.firestore {
       allow update: if isAuthenticated() && (
         // 1. Self, profile fields only. role is not in the allowlist, so
         //    it cannot change through this branch at all.
-        (request.auth.uid == userId && affected().hasOnly(selfEditableKeys()))
+        (request.auth.uid == userId && affected().hasOnly(selfEditableKeys())
+            && selfBoardWriteOk())
 
         // 2. Self, first-time role selection, locked to player. Business
         //    and chamber promotion happens inside redeemInvite, which
@@ -127,7 +137,8 @@ service cloud.firestore {
             && affected().hasOnly(selfEditableKeys().concat(['role']))
             && resource.data.get('roleSelected', true) == false
             && request.resource.data.get('roleSelected', false) == true
-            && request.resource.data.role == 'player')
+            && request.resource.data.role == 'player'
+            && selfBoardWriteOk())
 
         // 3. Chamber overrides for resets. No role, no businessId.
         || (isChamber() && affected().hasOnly(chamberEditableKeys()))
@@ -304,8 +315,10 @@ service cloud.firestore {
         && (resource.data.userId == request.auth.uid || isChamber());
       allow list: if isChamber()
         || (isAuthenticated() && resource.data.userId == request.auth.uid);
-      allow create: if isAuthenticated()
-        && request.resource.data.userId == request.auth.uid;
+      // enterRaffle is the only way in. A client create let anyone add
+      // as many entries as they liked with no completions at all, and
+      // the draw picks per entry.
+      allow create, update: if false;
       allow delete: if isChamber();
     }
 

@@ -176,6 +176,9 @@ export const drawRaffleWinner = call<
   { ok: true; winner: { userId: string; userName: string; userEmail: string }; poolSize: number }
 >('drawRaffleWinner');
 
+/** The only way into the raffle. The server checks it is open and counts completions. */
+export const enterRaffle = call<Record<string, never>, { ok: true; id: string }>('enterRaffle');
+
 export const redeemWin = call<{ userId: string; notes?: string }, { ok: true }>('redeemWin');
 
 export const adminResetUser = call<

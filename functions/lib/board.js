@@ -107,7 +107,40 @@ const checkBingo = (board, completedBusinessIds, size) => {
   return false;
 };
 
+/**
+ * The last moment a client wrote users/{uid}.bingoBoard itself (Phase 2f,
+ * commit 7d2c39d, Aug 21 2026), with margin for the deploy. An account
+ * created after this cannot have a genuine board on its profile.
+ */
+const LEGACY_BOARD_CUTOFF_MS = Date.parse('2026-09-01T00:00:00.000Z');
+
+/**
+ * A board from users/{uid} that is safe to carry into boards/, or null.
+ *
+ * ensureBoard used to copy this field unconditionally, and the field was
+ * player-writable, so a hand-written 1x1 board became the player's real board
+ * and won on one scan. Only accounts that predate server-side boards can hold
+ * a real one, and a real one has the shape the generator produced.
+ */
+const migratableLegacyBoard = (profile, accountCreatedMs) => {
+  if (!Number.isFinite(accountCreatedMs) || accountCreatedMs >= LEGACY_BOARD_CUTOFF_MS) return null;
+  const cells = profile && profile.bingoBoard;
+  if (!Array.isArray(cells) || cells.length === 0) return null;
+
+  const size = Math.round(Math.sqrt(cells.length));
+  if (size < 3 || size * size !== cells.length) return null;
+  if (profile.boardSize != null && profile.boardSize !== size) return null;
+  if (!cells.every(c => typeof c === 'string' && c.length > 0)) return null;
+
+  if (cells.filter(c => c === 'FREE').length > 1) return null;
+  const real = cells.filter(c => c !== 'FREE' && c !== 'EMPTY');
+  if (new Set(real).size !== real.length) return null;
+
+  return { cells, size };
+};
+
 module.exports = {
   randomInt, shuffle, freeSpaceIndex, businessesNeededFor,
   generateBingoBoard, checkBingo,
+  migratableLegacyBoard, LEGACY_BOARD_CUTOFF_MS,
 };
