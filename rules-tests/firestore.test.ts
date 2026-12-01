@@ -27,9 +27,21 @@ const BOOTSTRAP_EMAIL = 'logan@simplestepsolutions.com';
 
 let env: RulesTestEnvironment;
 
-/** An authed context whose token carries a verified email and no role claim. */
+/**
+ * The claims syncRoleClaims gives each staff fixture. Rules read the role from
+ * the token only, so a fixture's role document means nothing without these.
+ */
+const FIXTURE_CLAIMS: Record<string, Record<string, unknown>> = {
+  chamber1: { role: 'chamber' },
+  admin1: { role: 'admin' },
+  bizowner: { role: 'business', bid: 'bizA' },
+};
+
+/** An authed context with a verified email and the fixture's role claim, if any. */
 const authed = (uid: string, email = `${uid}@example.com`, emailVerified = true) =>
-  env.authenticatedContext(uid, { email, email_verified: emailVerified }).firestore();
+  env.authenticatedContext(uid, {
+    email, email_verified: emailVerified, ...(FIXTURE_CLAIMS[uid] || {}),
+  }).firestore();
 
 /**
  * An authed context carrying a role claim, which is what syncRoleClaims
@@ -287,17 +299,23 @@ describe('privilege escalation', () => {
   });
 });
 
-describe('custom claims (dual trust)', () => {
+describe('custom claims (the only source of a role)', () => {
   test('a chamber CLAIM grants chamber access with a player document', async () => {
     const db = authedAs('claimchamber', { role: 'chamber' });
     await assertSucceeds(getDocs(collection(db, 'users')));
     await assertSucceeds(setDoc(doc(db, 'settings/global'), { boardSize: 4 }, { merge: true }));
   });
 
-  test('a chamber DOCUMENT still grants access with no claim', async () => {
-    // The fallback that keeps cached bundles working during the overlap.
-    const db = authed('chamber1');
-    await assertSucceeds(getDocs(collection(db, 'users')));
+  test('a staff DOCUMENT alone grants nothing without the claim', async () => {
+    // The dual-trust fallback is gone. Only the server can set a claim, so a
+    // rules mistake that ever let a user write their own role document would
+    // no longer hand them staff access.
+    const db = authedAs('chamber1', {});
+    await assertFails(getDocs(collection(db, 'users')));
+    const owner = authedAs('bizowner', {});
+    await assertFails(
+      getDocs(query(collection(owner, 'completions'), where('businessId', '==', 'bizA'))),
+    );
   });
 
   test('DOCUMENTED LAG: a stale chamber claim still works after demotion', async () => {

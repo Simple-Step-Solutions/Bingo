@@ -41,10 +41,12 @@ rules read the claim.
 
 - `player` is the **absence** of a claim. Rules default an absent claim to
   player, which is why no backfill was needed for existing players.
-- Rules currently accept **claim or document** (dual trust). This is deliberate
-  and temporary, because the PWA caches its own JavaScript and users are still
-  signed in with tokens minted before the trigger existed. Removing the fallback
-  early locks chamber staff out of the admin panel.
+- Rules read the role from the **claim only**. The document fallback (dual
+  trust) was removed on 2026-12-01 after `functions/scripts/backfill-claims.js`
+  showed every staff account carried its claim. A role edited straight in the
+  console reaches the claim through `syncRoleClaims`; run the backfill dry run
+  after any bulk edit. The app forces a token refresh when the profile and the
+  token disagree (`src/lib/roleClaims.ts`), so a promotion works in seconds.
 - **Rules cannot check token revocation**, so a demotion takes up to an hour to
   reach them. This is asserted in the rules tests so nobody "fixes" it there.
   Anything where that hour matters belongs in a callable, which checks

@@ -9,12 +9,11 @@ service cloud.firestore {
     // projects from users/{uid}.role. Rules read the claim; the
     // document remains the human-editable source of truth.
     //
-    // DUAL TRUST, deliberately. Every role helper accepts the claim OR
-    // the document. The PWA caches its own JavaScript, so during the
-    // overlap there are users signed in with tokens minted before the
-    // trigger existed. Dropping the document fallback before those
-    // tokens have all rotated would lock chamber staff out of the
-    // admin panel. Step 8 of the rollout removes the fallback.
+    // CLAIM ONLY. The document fallback (dual trust) was removed on
+    // 2026-12-01, after checking that every staff account carries its
+    // claim. Only the server can set a claim. The app refreshes its token
+    // when the profile and the token disagree (src/lib/roleClaims.ts), so
+    // a promotion takes effect in seconds rather than up to an hour.
     //
     // Anything genuinely dangerous is NOT defended here. It lives in a
     // callable, which can check tokensValidAfterTime and therefore does
@@ -37,39 +36,20 @@ service cloud.firestore {
       return request.auth.token.get('bid', '');
     }
 
-    // Document path, kept only for the overlap. Costs a get() per
-    // evaluation, which is why the claim is checked first everywhere.
-    function userDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    function userExists() {
-      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    function docRole() {
-      return userExists() ? userDoc().get('role', 'player') : 'player';
-    }
-
     function isAdmin() {
-      return isAuthenticated() && (claimRole() == 'admin' || docRole() == 'admin');
+      return isAuthenticated() && claimRole() == 'admin';
     }
 
     function isChamber() {
-      return isAuthenticated() && (
-        claimRole() == 'chamber' || claimRole() == 'admin'
-        || docRole() == 'chamber' || docRole() == 'admin'
-      );
+      return isAuthenticated() && (claimRole() == 'chamber' || claimRole() == 'admin');
     }
 
     function isBusinessRole() {
-      return isAuthenticated() && (claimRole() == 'business' || docRole() == 'business');
+      return isAuthenticated() && claimRole() == 'business';
     }
 
     function callerBusinessId() {
-      return claimBusinessId() != ''
-        ? claimBusinessId()
-        : (userExists() ? userDoc().get('businessId', '') : '');
+      return claimBusinessId();
     }
 
     function affected() {
