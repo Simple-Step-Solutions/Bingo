@@ -6,6 +6,7 @@ const { db, callableOpts } = require('./lib/db');
 const { requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { randomInt } = require('./lib/board');
 const { uniqueEntrants } = require('./lib/raffle');
+const { getActiveEvent, boardIdFor } = require('./lib/events');
 
 const ROLES = ['player', 'business', 'chamber', 'admin'];
 
@@ -284,6 +285,14 @@ exports.adminResetUser = onCall(callableOpts({ timeoutSeconds: 120 }), async (re
 
   let deletedCompletions = 0;
 
+  // Boards and wins are keyed {eventId}_{uid} once events exist, and by bare
+  // uid before. Deleting only the bare uid meant that during an event "Reset
+  // Board" and "Reset Town" left the real board in place, so a player who
+  // re-onboarded into a new town came back to their old town's board. Now
+  // that players cannot reroll, this reset is how they get a new board.
+  const event = await getActiveEvent();
+  const scopedIds = [...new Set([userId, boardIdFor(event.id, userId)])];
+
   if (type === 'progress' || type === 'everything') {
     const snap = await db().collection('completions').where('userId', '==', userId).get();
     deletedCompletions = snap.size;
@@ -294,11 +303,15 @@ exports.adminResetUser = onCall(callableOpts({ timeoutSeconds: 120 }), async (re
     }
     // A win recorded against progress that no longer exists is misleading in
     // the chamber's redemption view.
-    await db().collection('wins').doc(userId).delete().catch(() => {});
+    for (const id of scopedIds) {
+      await db().collection('wins').doc(id).delete().catch(() => {});
+    }
   }
 
   if (['board', 'everything', 'town'].includes(type)) {
-    await db().collection('boards').doc(userId).delete().catch(() => {});
+    for (const id of scopedIds) {
+      await db().collection('boards').doc(id).delete().catch(() => {});
+    }
     await targetRef.set({ bingoBoard: FieldValue.delete(), boardSize: FieldValue.delete() }, { merge: true });
   }
 
