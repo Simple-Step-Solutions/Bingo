@@ -26,6 +26,30 @@ const toMillis = (v) => {
 };
 
 /**
+ * The synthetic event the game runs on when settings/global has no
+ * activeEventId, which is how the live game has always run.
+ *
+ * Its window comes from settings/global gameStartsAt and gameEndsAt (ISO
+ * strings, set from the Game Master panel). Both used to be hard-coded null,
+ * so the game never closed: visits would have kept counting after the season
+ * ended. Absent fields still mean open-ended, so nothing changes until someone
+ * actually sets a date.
+ */
+const legacyEventFromSettings = (settings = {}) => ({
+  id: 'legacy',
+  name: settings.chamberName ? `${settings.chamberName} Bingo` : 'Chamber Bingo',
+  status: settings.gamePaused === true ? 'paused' : 'active',
+  startsAt: settings.gameStartsAt || null,
+  endsAt: settings.gameEndsAt || null,
+  boardSize: settings.boardSize || 3,
+  difficulty: typeof settings.difficulty === 'number' ? settings.difficulty : 50,
+  bingoPrize: settings.bingoPrize || null,
+  raffleEnabled: settings.raffleEnabled !== false,
+  raffleRequirement: settings.raffleRequirement || null,
+  synthetic: true,
+});
+
+/**
  * The event a visit would count towards, or null.
  *
  * Falls back to a synthetic event built from settings/global so the game keeps
@@ -43,19 +67,7 @@ const getActiveEvent = async () => {
     if (snap.exists) return { id: snap.id, ...snap.data() };
   }
 
-  return {
-    id: 'legacy',
-    name: settings.chamberName ? `${settings.chamberName} Bingo` : 'Chamber Bingo',
-    status: settings.gamePaused === true ? 'paused' : 'active',
-    startsAt: null,
-    endsAt: null,
-    boardSize: settings.boardSize || 3,
-    difficulty: typeof settings.difficulty === 'number' ? settings.difficulty : 50,
-    bingoPrize: settings.bingoPrize || null,
-    raffleEnabled: settings.raffleEnabled !== false,
-    raffleRequirement: settings.raffleRequirement || null,
-    synthetic: true,
-  };
+  return legacyEventFromSettings(settings);
 };
 
 /**
@@ -73,8 +85,10 @@ const eventBlockReason = (event, now = Date.now()) => {
 
   const startsAt = toMillis(event.startsAt);
   if (startsAt && now < startsAt) {
+    // Functions run in UTC. Without a zone, an evening opening time in the
+    // Hudson Valley would be announced as the following day.
     return `The game opens on ${new Date(startsAt).toLocaleDateString('en-US', {
-      weekday: 'long', month: 'long', day: 'numeric',
+      weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York',
     })}.`;
   }
 
@@ -104,4 +118,6 @@ const boardIdFor = (eventId, uid) => (eventId === 'legacy' ? uid : `${eventId}_$
 const completionIdFor = (eventId, uid, businessId) =>
   (eventId === 'legacy' ? `${uid}_${businessId}` : `${eventId}_${uid}_${businessId}`);
 
-module.exports = { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor, toMillis };
+module.exports = {
+  getActiveEvent, legacyEventFromSettings, eventBlockReason, boardIdFor, completionIdFor, toMillis,
+};

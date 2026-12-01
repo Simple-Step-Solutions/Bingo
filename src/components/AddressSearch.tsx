@@ -28,7 +28,6 @@ export const AddressSearch: React.FC<AddressSearchProps> = ({ onSelect }) => {
       }
       
       const data = await response.json();
-      console.log('Search results:', data);
       setResults(data);
     } catch (error) {
       console.error('Error searching address:', error);

@@ -2,7 +2,9 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { AppSettings, UserProfile } from '../../types';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { Gamepad2, Trophy, ToggleLeft, ToggleRight, Tag, X, Plus } from 'lucide-react';
+import { Gamepad2, Trophy, ToggleLeft, ToggleRight, Tag, X, Plus, CalendarDays } from 'lucide-react';
+import { gameWindowState, toLocalInput, fromLocalInput, formatGameDate } from '../../lib/gameWindow';
+import { useNow } from '../../hooks/useNow';
 
 const DEFAULT_CATEGORIES = ['Retail', 'Restaurant', 'Service', 'Entertainment', 'Other'];
 
@@ -57,6 +59,40 @@ export const GameMaster: React.FC<GameMasterProps> = ({ settings, user }) => {
   /** Current value: the local draft if the admin is mid-edit, else the snapshot. */
   const val = <K extends keyof AppSettings>(key: K): AppSettings[K] =>
     (draft[key] !== undefined ? draft[key] : settings[key]) as AppSettings[K];
+
+  // Game dates. Saved with an explicit button rather than on change: a
+  // datetime-local input fires on every keystroke once all its parts are
+  // filled, so typing a year would briefly save years like 0202 and close
+  // the game in the field while the admin was still typing.
+  const [windowDraft, setWindowDraft] = useState<{ start: string; end: string } | null>(null);
+  const [savingWindow, setSavingWindow] = useState(false);
+  const now = useNow();
+  const windowNow = gameWindowState(settings, now);
+  const startInput = windowDraft ? windowDraft.start : toLocalInput(settings.gameStartsAt);
+  const endInput = windowDraft ? windowDraft.end : toLocalInput(settings.gameEndsAt);
+  const draftStart = fromLocalInput(startInput);
+  const draftEnd = fromLocalInput(endInput);
+  const windowError = draftStart && draftEnd && Date.parse(draftEnd) <= Date.parse(draftStart)
+    ? 'The game has to close after it opens.'
+    : null;
+  const windowWarning = windowDraft && draftEnd && Date.parse(draftEnd) < now
+    ? `That closing time has already passed. Saving it closes the game for every player now (${formatGameDate(new Date(draftEnd))}).`
+    : null;
+
+  const saveWindow = async () => {
+    if (windowError) return;
+    setSavingWindow(true);
+    try {
+      await setDoc(doc(db, 'settings', 'global'), { gameStartsAt: draftStart, gameEndsAt: draftEnd }, { merge: true });
+      setWindowDraft(null);
+      setSaveError(null);
+    } catch (err) {
+      console.error('Failed to save game dates:', err);
+      setSaveError('Could not save the game dates. Check your connection and try again.');
+    } finally {
+      setSavingWindow(false);
+    }
+  };
 
   const categories = (val('businessCategories') ?? DEFAULT_CATEGORIES) as string[];
 
@@ -178,6 +214,78 @@ export const GameMaster: React.FC<GameMasterProps> = ({ settings, user }) => {
                 {val('gamePaused') ? <ToggleRight size={32} /> : <ToggleLeft size={32} />}
               </button>
             </div>
+          </div>
+
+          <div className="pt-6 border-t border-neutral-100">
+            <div className="flex items-center gap-2 mb-1">
+              <CalendarDays size={14} className="text-neutral-400" aria-hidden="true" />
+              <h4 className="text-[10px] text-neutral-400 uppercase tracking-widest font-bold">Game Dates</h4>
+              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                windowNow.state === 'open' ? 'bg-green-100 text-green-700'
+                  : windowNow.state === 'closed' ? 'bg-red-100 text-red-600'
+                  : 'bg-yellow-100 text-yellow-700'
+              }`}>
+                {windowNow.state === 'open' ? 'Open' : windowNow.state === 'closed' ? 'Closed' : 'Not open yet'}
+              </span>
+            </div>
+            {settings.activeEventId ? (
+              <p className="text-[10px] text-neutral-400 italic leading-relaxed">
+                An event is active, so its own dates in the Events tab apply instead of these.
+              </p>
+            ) : (
+              <>
+                <p className="text-[10px] text-neutral-400 italic leading-relaxed mb-4">
+                  Visits only count between these times. Leave a field empty for no limit. Times are in your
+                  device&apos;s time zone.
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="game-starts-at" className="block text-[10px] text-neutral-400 uppercase tracking-widest mb-2 font-bold">Opens</label>
+                    <input
+                      id="game-starts-at"
+                      type="datetime-local"
+                      value={startInput}
+                      onChange={(e) => setWindowDraft({ start: e.target.value, end: endInput })}
+                      className="w-full p-4 bg-neutral-50 border border-neutral-100 rounded-2xl text-sm font-medium focus:ring-2 focus:ring-neutral-900 transition-all outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="game-ends-at" className="block text-[10px] text-neutral-400 uppercase tracking-widest mb-2 font-bold">Closes</label>
+                    <input
+                      id="game-ends-at"
+                      type="datetime-local"
+                      value={endInput}
+                      onChange={(e) => setWindowDraft({ start: startInput, end: e.target.value })}
+                      className="w-full p-4 bg-neutral-50 border border-neutral-100 rounded-2xl text-sm font-medium focus:ring-2 focus:ring-neutral-900 transition-all outline-none"
+                    />
+                  </div>
+                </div>
+                {windowError && (
+                  <p role="alert" className="text-[10px] text-red-600 font-bold mt-3">{windowError}</p>
+                )}
+                {!windowError && windowWarning && (
+                  <p className="text-[10px] text-orange-600 font-bold mt-3">{windowWarning}</p>
+                )}
+                <div className="flex flex-wrap gap-3 mt-4">
+                  <button
+                    onClick={saveWindow}
+                    disabled={!windowDraft || !!windowError || savingWindow}
+                    className="px-5 py-3 bg-neutral-900 text-white rounded-2xl text-xs font-bold uppercase tracking-widest disabled:opacity-40 transition-all hover:bg-neutral-700"
+                  >
+                    {savingWindow ? 'Saving...' : 'Save dates'}
+                  </button>
+                  {windowDraft && (
+                    <button
+                      onClick={() => setWindowDraft(null)}
+                      disabled={savingWindow}
+                      className="px-5 py-3 bg-neutral-100 text-neutral-700 rounded-2xl text-xs font-bold uppercase tracking-widest disabled:opacity-40 transition-all hover:bg-neutral-200"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           {user.role === 'admin' && (

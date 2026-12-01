@@ -14,11 +14,16 @@ on:
   # thing ever tested. Deploy jobs are gated on event_name instead, so running
   # here is safe regardless of base.
   pull_request:
+  # A manual run executes every gate on whatever branch it is started from,
+  # but deploys only from main: each deploy job also checks github.ref, so
+  # dispatching on a feature branch can no longer ship it to production.
   workflow_dispatch:
 
+# No id-token: every deploy authenticates with the FIREBASE_SERVICE_ACCOUNT
+# JSON key, not workload identity federation, so nothing here mints an OIDC
+# token. Add it back only alongside a switch to workload_identity_provider.
 permissions:
   contents: read
-  id-token: write
 
 env:
   # Pinned so a firebase-tools release cannot break the pipeline unannounced.
@@ -41,8 +46,11 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         with:
           filters: |
+            # firebase.json carries the Hosting security headers and cache
+            # rules, so a header-only change has to redeploy Hosting too.
             hosting:
               - 'src/**'
+              - 'firebase.json'
               - 'public/**'
               - 'index.html'
               - 'vite.config.ts'
@@ -78,7 +86,7 @@ jobs:
 
   deploy-hosting:
     needs: [changes, lint]
-    if: needs.changes.outputs.hosting == 'true' && github.event_name != 'pull_request'
+    if: needs.changes.outputs.hosting == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -154,7 +162,7 @@ jobs:
   # means that role is missing, not that the config is wrong.
   deploy-rules:
     needs: [changes, test-rules]
-    if: needs.changes.outputs.rules == 'true' && github.event_name != 'pull_request'
+    if: needs.changes.outputs.rules == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -243,7 +251,7 @@ jobs:
 
   deploy-functions:
     needs: [changes, test-functions]
-    if: needs.changes.outputs.functions == 'true' && github.event_name != 'pull_request'
+    if: needs.changes.outputs.functions == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4

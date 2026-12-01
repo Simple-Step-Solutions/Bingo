@@ -15,8 +15,13 @@ the code appears to work perfectly while touching nothing.
 - Client: `initializeFirestore(app, {...}, databaseId)` in `src/firebase.ts`
 - Functions: always `db()` from `functions/lib/db.js`, never a bare
   `getFirestore()`
-- Rules deploys: `firebase.json` uses the **array** form with an explicit
-  `database` key. Do not collapse it back to the single-object form.
+- Rules deploys: the `firestore` entry in `firebase.json` is a **single
+  object** with an explicit `database` key. Never drop that key, and do not
+  convert it to the array form: with an array, `--only
+  firestore:rules,firestore:indexes` is read as database names, matches
+  nothing, and the deploy either crashes or exits 0 having released no rules.
+  CI greps for "released rules" to catch that (see commit 363aca6 and
+  `deploy.yml`).
 - Scripts: require `FIRESTORE_DATABASE_ID` and refuse to run without it
 
 **Cloud Functions live in `us-east1`.** The default is `us-central1`, and
@@ -51,7 +56,7 @@ Everything security-relevant is a callable. The client cannot write
 **Business codes are unguessable and the player never receives one.** They live
 in `business_secrets/{id}`; `code_index/{sha256(code)}` maps hash to business and
 is readable by nobody. Do not put `qrCode` or `nfcId` back on the public
-`businesses` document — the rules reject writes that carry either. Legacy
+`businesses` document: the rules reject writes that carry either. Legacy
 `CHAMBER_<id>` codes stay active in `code_index` because they are on printed
 posters already in the field.
 
@@ -61,6 +66,14 @@ number the client chose. What it buys is that the check cannot be *skipped*, and
 that every attempt is recorded. No browser scheme can prove physical presence.
 The posture is unguessable codes plus `reviewSuspiciousActivity` and a human
 adjudicating before prizes are handed out.
+
+**Hosting security headers** live in `firebase.json`. The rule matches every
+path except Firebase's reserved `/__/` URLs on purpose, so the auth handler and
+iframe keep Firebase's own headers. CSP is **report-only** until the reports in
+the browser console are clean. Keep `X-Frame-Options` at `SAMEORIGIN` (the
+auth iframe is same-origin) and COOP at `same-origin-allow-popups` (plain
+`same-origin` breaks the Google sign-in popup). Business photos are free-form
+URLs, which is why `img-src` allows any `https:` host.
 
 ## Brand
 

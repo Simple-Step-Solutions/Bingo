@@ -14,6 +14,8 @@ import { InstallButton } from '../components/InstallButton';
 import boardBackdrop from '../assets/board-backdrop-winter.webp';
 import { verifyVisit, ensureBoard, regenerateBoard as regenerateBoardCall, errorMessage, isExpectedError } from '../services/api';
 import { useFreeSpaceLogo } from '../services/freeSpaceLogos';
+import { gameWindowState, formatGameDate } from '../lib/gameWindow';
+import { useNow } from '../hooks/useNow';
 
 interface DashboardProps {
   user: UserProfile;
@@ -66,6 +68,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, businesses, settings
   // fresh board without destroying last season's. Before the migration has run
   // there is no activeEventId and boards keep their bare uid key.
   const boardDocId = settings?.activeEventId ? `${settings.activeEventId}_${user.uid}` : user.uid;
+
+  // The server refuses visits outside the game's dates. Say so on the board
+  // too, so nobody walks into a shop to find out the game has closed.
+  const now = useNow();
+  const gameWindow = gameWindowState(settings, now);
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -411,6 +418,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, businesses, settings
       {settings?.gamePaused && (
         <div className="fixed top-16 md:top-20 inset-x-0 z-20 bg-red-500 text-white text-center py-2 px-4">
           <p className="text-[10px] font-black uppercase tracking-widest">Game Paused -- Visit verification is temporarily disabled</p>
+        </div>
+      )}
+
+      {!settings?.gamePaused && gameWindow.state !== 'open' && (
+        <div role="status" className="fixed top-16 md:top-20 inset-x-0 z-20 bg-neutral-900 text-white text-center py-2 px-4">
+          <p className="text-[10px] font-black uppercase tracking-widest">
+            {gameWindow.state === 'closed'
+              ? 'The game has closed. Thanks for playing.'
+              : `The game opens ${formatGameDate(gameWindow.startsAt)}`}
+          </p>
         </div>
       )}
 

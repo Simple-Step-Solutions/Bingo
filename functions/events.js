@@ -196,8 +196,10 @@ exports.migrateToEvents = onCall(callableOpts({ timeoutSeconds: 540 }), async (r
   const eventRef = await db().collection('events').add({
     name: settings.chamberName ? `${settings.chamberName} Bingo` : 'Chamber Bingo',
     status: settings.gamePaused === true ? 'paused' : 'active',
-    startsAt: null,
-    endsAt: null,
+    // Carry the Game Master window across, or migrating would quietly reopen
+    // a game the Chamber had scheduled to close.
+    startsAt: settings.gameStartsAt || null,
+    endsAt: settings.gameEndsAt || null,
     boardSize: settings.boardSize || 3,
     difficulty: typeof settings.difficulty === 'number' ? settings.difficulty : 50,
     bingoPrize: settings.bingoPrize || null,
