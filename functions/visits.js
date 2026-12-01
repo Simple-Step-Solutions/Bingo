@@ -7,6 +7,7 @@ const { codeKey } = require('./lib/codes');
 const { distanceMeters, validCoords } = require('./lib/geo');
 const { requireVerifiedEmail, requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { consume } = require('./lib/ratelimit');
+const { normalizeMethod } = require('./lib/visitRecord');
 const { checkBingo } = require('./lib/board');
 const { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor } = require('./lib/events');
 
@@ -75,7 +76,9 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
 
   await consume(`verify_${uid}`, { limit: 30, windowSeconds: 300 });
 
-  const { code, method, lat, lng } = request.data || {};
+  const { code, lat, lng } = request.data || {};
+  // Client-supplied, so allow-listed. Never rejected: see visitRecord.js.
+  const method = normalizeMethod(request.data && request.data.method);
   const fp = fingerprint(request);
 
   const key = codeKey(code);
@@ -83,7 +86,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
 
   const idxSnap = await db().collection('code_index').doc(key).get();
   if (!idxSnap.exists || idxSnap.data().active === false) {
-    await recordAttempt({ uid, outcome: 'invalid_code', method: method || 'unknown', ...fp });
+    await recordAttempt({ uid, outcome: 'invalid_code', method, ...fp });
     throw new HttpsError('not-found', 'That code is not valid.');
   }
 
@@ -109,7 +112,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
     throw new HttpsError('failed-precondition', 'Generate your board before verifying a visit.');
   }
   if (!board.cells.includes(businessId)) {
-    await recordAttempt({ uid, businessId, outcome: 'not_on_board', method: method || 'unknown', ...fp });
+    await recordAttempt({ uid, businessId, outcome: 'not_on_board', method, ...fp });
     throw new HttpsError('failed-precondition', `${biz.name} is not on your board.`);
   }
 
@@ -123,7 +126,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
     if (distanceM > GEOFENCE_M) {
       await recordAttempt({
         uid, businessId, outcome: 'out_of_range', distanceM,
-        reportedLat: lat, reportedLng: lng, method: method || 'unknown', ...fp,
+        reportedLat: lat, reportedLng: lng, method, ...fp,
       });
       throw new HttpsError('failed-precondition',
         `You need to be at ${biz.name} to verify. You are ${distanceM}m away.`);
@@ -149,7 +152,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
       userName: profile.displayName || '',
       timestamp: FieldValue.serverTimestamp(),
       timestampIso: new Date().toISOString(),
-      method: method || 'unknown',
+      method,
       distanceM,
       reportedLat: validCoords(lat, lng) ? lat : null,
       reportedLng: validCoords(lat, lng) ? lng : null,
