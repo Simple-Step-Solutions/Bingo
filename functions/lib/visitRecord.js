@@ -41,4 +41,46 @@ const locationRule = (biz) => {
 const NO_LOCATION_MESSAGE =
   "This business's location isn't set up yet. Please let the Chamber know.";
 
-module.exports = { CLIENT_METHODS, normalizeMethod, locationRule, NO_LOCATION_MESSAGE };
+/**
+ * Fields that identify the visitor's network, device and exact position.
+ *
+ * Business owners can read completions for their own business, which is right
+ * for "who visited and when", but these let an owner see each visitor's IP,
+ * browser and GPS fix. They live in completion_evidence/{completionId}
+ * instead, readable by the chamber only. Completions written before the split
+ * still carry them until scripts/move-completion-evidence.js has run.
+ */
+const EVIDENCE_FIELDS = ['ip', 'userAgent', 'appCheck', 'reportedLat', 'reportedLng'];
+
+/** Split a full visit record into what owners may see and what they may not. */
+const splitEvidence = (record) => {
+  const completion = {};
+  const evidence = {};
+  for (const [k, v] of Object.entries(record || {})) {
+    if (EVIDENCE_FIELDS.includes(k)) evidence[k] = v;
+    else completion[k] = v;
+  }
+  return { completion, evidence };
+};
+
+/**
+ * A completion with its evidence put back, for the chamber's review.
+ *
+ * The evidence document wins where it has a value. Where it is missing, or a
+ * field is absent from it, the field on the completion itself is used, which is
+ * what an older completion written before the split looks like.
+ */
+const withEvidence = (completion, evidence) => {
+  const merged = { ...(completion || {}) };
+  if (evidence) {
+    for (const k of EVIDENCE_FIELDS) {
+      if (evidence[k] !== undefined && evidence[k] !== null) merged[k] = evidence[k];
+    }
+  }
+  return merged;
+};
+
+module.exports = {
+  CLIENT_METHODS, normalizeMethod, locationRule, NO_LOCATION_MESSAGE,
+  EVIDENCE_FIELDS, splitEvidence, withEvidence,
+};

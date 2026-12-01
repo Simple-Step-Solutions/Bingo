@@ -3,6 +3,7 @@ const assert = require('node:assert');
 
 const {
   normalizeMethod, CLIENT_METHODS, locationRule, NO_LOCATION_MESSAGE,
+  EVIDENCE_FIELDS, splitEvidence, withEvidence,
 } = require('../lib/visitRecord');
 
 // ---- verifyVisit method ----------------------------------------------------
@@ -48,4 +49,54 @@ test('THE EXPLOIT: a physical shop with no pin no longer skips the geofence', ()
 test('the refusal reads as the chamber\'s problem, not the player\'s', () => {
   assert.match(NO_LOCATION_MESSAGE, /Chamber/);
   assert.doesNotMatch(NO_LOCATION_MESSAGE, /—/);
+});
+
+// ---- Completion evidence ---------------------------------------------------
+
+const fullRecord = {
+  userId: 'u1', businessId: 'bizA', eventId: 'evt1', town: 'Yorktown', userName: 'Pat',
+  timestampIso: '2026-11-30T15:00:00.000Z', method: 'qr', distanceM: 40,
+  reportedLat: 41.29, reportedLng: -73.92, ip: '203.0.113.7', userAgent: 'Mozilla/5.0', appCheck: 'verified',
+};
+
+test('THE LEAK: nothing that locates or identifies the visitor stays on the completion', () => {
+  const { completion, evidence } = splitEvidence(fullRecord);
+  for (const k of EVIDENCE_FIELDS) assert.equal(k in completion, false, k);
+  assert.deepEqual(evidence, {
+    reportedLat: 41.29, reportedLng: -73.92, ip: '203.0.113.7', userAgent: 'Mozilla/5.0', appCheck: 'verified',
+  });
+});
+
+test('owners still see who, when, how and how far', () => {
+  const { completion } = splitEvidence(fullRecord);
+  assert.deepEqual(Object.keys(completion).sort(),
+    ['businessId', 'distanceM', 'eventId', 'method', 'timestampIso', 'town', 'userId', 'userName']);
+});
+
+test('a staff grant keeps its attribution on the completion', () => {
+  const { completion, evidence } = splitEvidence({
+    userId: 'u1', method: 'chamber_override', grantedBy: 'staff1', grantReason: 'dead phone',
+    ip: '198.51.100.4', userAgent: 'x', appCheck: 'absent',
+  });
+  assert.equal(completion.grantedBy, 'staff1');
+  assert.equal(completion.grantReason, 'dead phone');
+  assert.equal(evidence.ip, '198.51.100.4');
+});
+
+test('review reads the evidence document when there is one', () => {
+  const { completion, evidence } = splitEvidence(fullRecord);
+  assert.deepEqual(withEvidence(completion, evidence), fullRecord);
+});
+
+test('review falls back to fields on a completion from before the split', () => {
+  assert.deepEqual(withEvidence(fullRecord, undefined), fullRecord);
+  // A partial evidence document does not blank out what the old completion had.
+  const merged = withEvidence(fullRecord, { ip: '192.0.2.1', reportedLat: null });
+  assert.equal(merged.ip, '192.0.2.1');
+  assert.equal(merged.reportedLat, 41.29);
+});
+
+test('splitting tolerates nothing at all', () => {
+  assert.deepEqual(splitEvidence(undefined), { completion: {}, evidence: {} });
+  assert.deepEqual(withEvidence(undefined, undefined), {});
 });

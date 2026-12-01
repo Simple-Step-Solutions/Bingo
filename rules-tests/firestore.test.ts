@@ -127,6 +127,11 @@ beforeEach(async () => {
     await setDoc(doc(db, 'completions/player2_bizB'), {
       userId: 'player2', businessId: 'bizB', town: 'Peekskill',
     });
+    await setDoc(doc(db, 'completion_evidence/player1_bizA'), {
+      completionId: 'player1_bizA', userId: 'player1', businessId: 'bizA',
+      ip: '203.0.113.7', userAgent: 'Mozilla/5.0', appCheck: 'absent',
+      reportedLat: 41.29, reportedLng: -73.92,
+    });
 
     await setDoc(doc(db, 'wins/player1'), {
       userId: 'player1', userName: 'Player One', redeemed: false,
@@ -524,6 +529,45 @@ describe('completions are server-written', () => {
   test('chamber can still delete a completion', async () => {
     const db = authed('chamber1');
     await assertSucceeds(deleteDoc(doc(db, 'completions/player1_bizA')));
+  });
+});
+
+describe('completion evidence is chamber only', () => {
+  test('chamber and admin can read visitor IP, device and GPS', async () => {
+    for (const db of [authed('chamber1'), authed('admin1'), authedAs('claimchamber', { role: 'chamber' })]) {
+      await assertSucceeds(getDoc(doc(db, 'completion_evidence/player1_bizA')));
+      await assertSucceeds(getDocs(collection(db, 'completion_evidence')));
+    }
+  });
+
+  test('THE LEAK: the owner of the visited business cannot read it', async () => {
+    // They can read the completion itself, which is the point: who and when,
+    // not where the visitor's phone was or what network it was on.
+    const owner = authed('bizowner');
+    await assertSucceeds(getDoc(doc(owner, 'completions/player1_bizA')));
+    await assertFails(getDoc(doc(owner, 'completion_evidence/player1_bizA')));
+    await assertFails(getDocs(query(collection(owner, 'completion_evidence'),
+      where('businessId', '==', 'bizA'))));
+
+    const claimOwner = authedAs('bizowner', { role: 'business', bid: 'bizA' });
+    await assertFails(getDoc(doc(claimOwner, 'completion_evidence/player1_bizA')));
+  });
+
+  test('the player cannot read their own evidence, nor anyone else', async () => {
+    const own = authed('player1');
+    await assertFails(getDoc(doc(own, 'completion_evidence/player1_bizA')));
+    await assertFails(getDocs(query(collection(own, 'completion_evidence'),
+      where('userId', '==', 'player1'))));
+    await assertFails(getDoc(doc(authed('player2'), 'completion_evidence/player1_bizA')));
+  });
+
+  test('nobody can write or delete it, not even admin', async () => {
+    for (const uid of ['player1', 'bizowner', 'chamber1', 'admin1']) {
+      const db = authed(uid);
+      await assertFails(setDoc(doc(db, 'completion_evidence/player1_bizA'), { ip: '1.1.1.1' }, { merge: true }));
+      await assertFails(setDoc(doc(db, 'completion_evidence/new1'), { userId: uid }));
+      await assertFails(deleteDoc(doc(db, 'completion_evidence/player1_bizA')));
+    }
   });
 });
 

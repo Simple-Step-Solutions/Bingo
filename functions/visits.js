@@ -7,7 +7,9 @@ const { codeKey } = require('./lib/codes');
 const { distanceMeters, validCoords } = require('./lib/geo');
 const { requireVerifiedEmail, requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { consume } = require('./lib/ratelimit');
-const { normalizeMethod, locationRule, NO_LOCATION_MESSAGE } = require('./lib/visitRecord');
+const {
+  normalizeMethod, locationRule, NO_LOCATION_MESSAGE, splitEvidence,
+} = require('./lib/visitRecord');
 const { checkBingo } = require('./lib/board');
 const { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor } = require('./lib/events');
 
@@ -41,6 +43,31 @@ const loadBoard = async (uid, eventId) => {
     }
   }
   return null;
+};
+
+/**
+ * Create a completion and its evidence together.
+ *
+ * Business owners can read completions for their business, so the visitor's
+ * IP, device and GPS fix go to completion_evidence/{same id}, which only the
+ * chamber can read. One batch: the create() precondition still makes a second
+ * visit fail atomically with ALREADY_EXISTS, and evidence is never written for
+ * a completion that did not land.
+ */
+const createCompletion = async (completionRef, record) => {
+  const { completion, evidence } = splitEvidence(record);
+  const batch = db().batch();
+  batch.create(completionRef, completion);
+  batch.set(db().collection('completion_evidence').doc(completionRef.id), {
+    ...evidence,
+    completionId: completionRef.id,
+    userId: completion.userId,
+    businessId: completion.businessId,
+    eventId: completion.eventId,
+    timestamp: FieldValue.serverTimestamp(),
+    timestampIso: completion.timestampIso,
+  });
+  await batch.commit();
 };
 
 /** Failed attempts are cheap and are the raw material for the review panel. */
@@ -155,7 +182,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
   const completionRef = db().collection('completions')
     .doc(completionIdFor(event.id, uid, businessId));
   try {
-    await completionRef.create({
+    await createCompletion(completionRef, {
       userId: uid,
       businessId,
       eventId: event.id,
@@ -247,7 +274,8 @@ exports.adminGrantCompletion = onCall(callableOpts(), async (request) => {
   const ref = db().collection('completions')
     .doc(completionIdFor(grantEvent.id, userId, businessId));
   try {
-    await ref.create({
+    // The fingerprint here is the staff member's, and goes to evidence too.
+    await createCompletion(ref, {
       userId,
       businessId,
       eventId: grantEvent.id,
