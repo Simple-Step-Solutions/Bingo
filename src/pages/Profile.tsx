@@ -6,7 +6,7 @@ import { signOutAndClearCache } from '../lib/signOut';
 import { UserProfile, Completion } from '../types';
 import { checkBingo } from '../services/bingoService';
 import { motion } from 'motion/react';
-import { LogOut, RotateCcw, CheckCircle2, Trophy, MapPin, Loader2, Lock, Eye, EyeOff, PlayCircle } from 'lucide-react';
+import { LogOut, CheckCircle2, Trophy, MapPin, Loader2, Lock, Eye, EyeOff, PlayCircle } from 'lucide-react';
 import { InstallButton } from '../components/InstallButton';
 
 interface ProfileProps {
@@ -21,7 +21,6 @@ const isEmailUser = () => {
 export const Profile: React.FC<ProfileProps> = ({ user }) => {
   const [completions, setCompletions] = useState<Completion[]>([]);
   const [loading, setLoading] = useState(true);
-  const [resetting, setResetting] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -92,20 +91,6 @@ export const Profile: React.FC<ProfileProps> = ({ user }) => {
     } catch (err) {
       console.error('Sign out failed:', err);
       setSigningOut(false);
-    }
-  };
-
-  const handleReset = async () => {
-    const confirmed = window.confirm(
-      'Are you sure you want to reset your board? This will clear all your progress and send you back to onboarding. This cannot be undone.'
-    );
-    if (!confirmed) return;
-    setResetting(true);
-    try {
-      await setDoc(doc(db, 'users', user.uid), { bingoBoard: [], onboardingComplete: false }, { merge: true });
-    } catch (err) {
-      console.error('Reset failed:', err);
-      setResetting(false);
     }
   };
 
@@ -298,31 +283,25 @@ export const Profile: React.FC<ProfileProps> = ({ user }) => {
         </button>
       </motion.div>
 
-      {/* Danger zone -- players only */}
+      {/*
+        Players do not get rerolls: only the Chamber can change a board. This
+        used to be a "Reset My Board" button, but the board lives in boards/,
+        which no client can write, so it only cleared a legacy profile field and
+        sent the player back through onboarding to the same board, while
+        claiming to have cleared their progress.
+      */}
       {user.role === 'player' && (
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.15 }}
-          className="bg-white rounded-3xl p-8 shadow-sm border border-red-100"
+          className="bg-white rounded-3xl p-8 shadow-sm border border-neutral-100"
         >
-          <h2 className="font-serif italic text-2xl mb-2 text-red-600">Danger Zone</h2>
-          <p className="text-xs text-neutral-400 mb-6">
-            Resetting your board clears all progress and returns you to onboarding. This cannot be undone.
+          <h2 className="font-serif italic text-2xl mb-2">Need a new board?</h2>
+          <p className="text-xs text-neutral-500 leading-relaxed">
+            Only the Chamber can change your board or your town. Ask a Chamber staff
+            member and they can reset it for you.
           </p>
-
-          <button
-            onClick={handleReset}
-            disabled={resetting}
-            className="w-full flex items-center justify-center gap-3 bg-white hover:bg-red-50 text-red-600 border-2 border-red-200 hover:border-red-400 py-4 rounded-2xl font-bold text-sm transition-all disabled:opacity-60"
-          >
-            {resetting ? (
-              <Loader2 className="animate-spin" size={18} />
-            ) : (
-              <RotateCcw size={18} />
-            )}
-            Reset My Board
-          </button>
         </motion.div>
       )}
     </div>

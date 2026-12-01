@@ -36,8 +36,9 @@ export interface Business {
   /** @deprecated Lives on business_secrets/{id} now. */
   nfcId?: string;
   address: string;
-  lat?: number;
-  lng?: number;
+  /** null (or 0 on older documents) when the address never geocoded. */
+  lat?: number | null;
+  lng?: number | null;
   description?: string;
   image?: string;
   website?: string;

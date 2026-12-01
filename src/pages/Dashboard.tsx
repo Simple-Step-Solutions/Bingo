@@ -322,9 +322,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, businesses, settings
     try {
       await regenerateBoardCall({});
     } catch (err) {
-      // The server refuses a self-reroll once completions exist, which used to
-      // be possible and let a player abandon a hard board while keeping credit
-      // for the businesses they had already visited.
+      // Rerolls are chamber and admin only (the button below is hidden from
+      // everyone else, and the server enforces it). Even for staff the server
+      // refuses a self-reroll once completions exist, so a board cannot be
+      // abandoned while keeping credit for businesses already visited.
       setError(errorMessage(err, 'Could not regenerate your board.'));
       if (!isExpectedError(err)) console.error('regenerateBoard failed:', err);
     } finally {

@@ -6,6 +6,8 @@ const { db, callableOpts } = require('./lib/db');
 const { requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { randomInt } = require('./lib/board');
 const { uniqueEntrants } = require('./lib/raffle');
+const { getActiveEvent, boardIdFor } = require('./lib/events');
+const { withEvidence } = require('./lib/visitRecord');
 
 const ROLES = ['player', 'business', 'chamber', 'admin'];
 
@@ -191,9 +193,16 @@ exports.reviewSuspiciousActivity = onCall(callableOpts({ timeoutSeconds: 120 }),
   const IMPOSSIBLE_KMH = 120;
 
   const snap = await db().collection('completions').get();
+
+  // IP, device and GPS moved off completions into completion_evidence so
+  // business owners cannot read them. Join them back by id; a completion from
+  // before the split has no evidence document and still carries the fields.
+  const evidenceSnap = await db().collection('completion_evidence').get();
+  const evidenceById = new Map(evidenceSnap.docs.map(d => [d.id, d.data()]));
+  const rowsAll = snap.docs.map(doc => withEvidence(doc.data(), evidenceById.get(doc.id)));
+
   const byUser = new Map();
-  for (const doc of snap.docs) {
-    const d = doc.data();
+  for (const d of rowsAll) {
     if (!byUser.has(d.userId)) byUser.set(d.userId, []);
     byUser.get(d.userId).push(d);
   }
@@ -244,8 +253,7 @@ exports.reviewSuspiciousActivity = onCall(callableOpts({ timeoutSeconds: 120 }),
 
   // One IP across several accounts.
   const ipUsers = new Map();
-  for (const doc of snap.docs) {
-    const d = doc.data();
+  for (const d of rowsAll) {
     if (!d.ip) continue;
     if (!ipUsers.has(d.ip)) ipUsers.set(d.ip, new Set());
     ipUsers.get(d.ip).add(d.userId);
@@ -284,21 +292,37 @@ exports.adminResetUser = onCall(callableOpts({ timeoutSeconds: 120 }), async (re
 
   let deletedCompletions = 0;
 
+  // Boards and wins are keyed {eventId}_{uid} once events exist, and by bare
+  // uid before. Deleting only the bare uid meant that during an event "Reset
+  // Board" and "Reset Town" left the real board in place, so a player who
+  // re-onboarded into a new town came back to their old town's board. Now
+  // that players cannot reroll, this reset is how they get a new board.
+  const event = await getActiveEvent();
+  const scopedIds = [...new Set([userId, boardIdFor(event.id, userId)])];
+
   if (type === 'progress' || type === 'everything') {
     const snap = await db().collection('completions').where('userId', '==', userId).get();
     deletedCompletions = snap.size;
-    for (let i = 0; i < snap.docs.length; i += 400) {
+    // 200 per batch: each completion takes its evidence document with it.
+    for (let i = 0; i < snap.docs.length; i += 200) {
       const batch = db().batch();
-      snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+      snap.docs.slice(i, i + 200).forEach(d => {
+        batch.delete(d.ref);
+        batch.delete(db().collection('completion_evidence').doc(d.id));
+      });
       await batch.commit();
     }
     // A win recorded against progress that no longer exists is misleading in
     // the chamber's redemption view.
-    await db().collection('wins').doc(userId).delete().catch(() => {});
+    for (const id of scopedIds) {
+      await db().collection('wins').doc(id).delete().catch(() => {});
+    }
   }
 
   if (['board', 'everything', 'town'].includes(type)) {
-    await db().collection('boards').doc(userId).delete().catch(() => {});
+    for (const id of scopedIds) {
+      await db().collection('boards').doc(id).delete().catch(() => {});
+    }
     await targetRef.set({ bingoBoard: FieldValue.delete(), boardSize: FieldValue.delete() }, { merge: true });
   }
 
@@ -333,6 +357,9 @@ exports.adminGlobalReset = onCall(callableOpts({ timeoutSeconds: 540 }), async (
   // Rejected-attempt records belong to the event that produced them, and no
   // client can delete them, so they have to be cleared here or never.
   const attemptsSnap = await db().collection('verification_attempts').get();
+  // Chamber-only IP, device and GPS for each completion. Server-written, so
+  // the same story: cleared here or never.
+  const evidenceSnap = await db().collection('completion_evidence').get();
 
   const deleteAll = async (docs) => {
     for (let i = 0; i < docs.length; i += 400) {
@@ -346,6 +373,7 @@ exports.adminGlobalReset = onCall(callableOpts({ timeoutSeconds: 540 }), async (
   await deleteAll(boardsSnap.docs);
   await deleteAll(winsSnap.docs);
   await deleteAll(attemptsSnap.docs);
+  await deleteAll(evidenceSnap.docs);
 
   for (let i = 0; i < usersSnap.docs.length; i += 400) {
     const batch = db().batch();

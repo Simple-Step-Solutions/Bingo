@@ -283,6 +283,16 @@ service cloud.firestore {
       allow delete: if isChamber();
     }
 
+    // The visitor's IP, device and GPS fix for each completion, keyed by
+    // the completion id. Business owners can read completions for their
+    // business, which is right for "who visited and when", but not for
+    // where each visitor's phone was. Chamber only; written by
+    // verifyVisit and adminGrantCompletion with the Admin SDK.
+    match /completion_evidence/{completionId} {
+      allow read:  if isChamber();
+      allow write: if false;
+    }
+
     // ===============================================================
     // Wins and verification attempts
     //

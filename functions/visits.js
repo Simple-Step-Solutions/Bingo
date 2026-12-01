@@ -7,6 +7,9 @@ const { codeKey } = require('./lib/codes');
 const { distanceMeters, validCoords } = require('./lib/geo');
 const { requireVerifiedEmail, requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { consume } = require('./lib/ratelimit');
+const {
+  normalizeMethod, locationRule, NO_LOCATION_MESSAGE, splitEvidence,
+} = require('./lib/visitRecord');
 const { checkBingo } = require('./lib/board');
 const { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor } = require('./lib/events');
 
@@ -42,6 +45,31 @@ const loadBoard = async (uid, eventId) => {
   return null;
 };
 
+/**
+ * Create a completion and its evidence together.
+ *
+ * Business owners can read completions for their business, so the visitor's
+ * IP, device and GPS fix go to completion_evidence/{same id}, which only the
+ * chamber can read. One batch: the create() precondition still makes a second
+ * visit fail atomically with ALREADY_EXISTS, and evidence is never written for
+ * a completion that did not land.
+ */
+const createCompletion = async (completionRef, record) => {
+  const { completion, evidence } = splitEvidence(record);
+  const batch = db().batch();
+  batch.create(completionRef, completion);
+  batch.set(db().collection('completion_evidence').doc(completionRef.id), {
+    ...evidence,
+    completionId: completionRef.id,
+    userId: completion.userId,
+    businessId: completion.businessId,
+    eventId: completion.eventId,
+    timestamp: FieldValue.serverTimestamp(),
+    timestampIso: completion.timestampIso,
+  });
+  await batch.commit();
+};
+
 /** Failed attempts are cheap and are the raw material for the review panel. */
 const recordAttempt = async (payload) => {
   try {
@@ -75,7 +103,9 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
 
   await consume(`verify_${uid}`, { limit: 30, windowSeconds: 300 });
 
-  const { code, method, lat, lng } = request.data || {};
+  const { code, lat, lng } = request.data || {};
+  // Client-supplied, so allow-listed. Never rejected: see visitRecord.js.
+  const method = normalizeMethod(request.data && request.data.method);
   const fp = fingerprint(request);
 
   const key = codeKey(code);
@@ -83,7 +113,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
 
   const idxSnap = await db().collection('code_index').doc(key).get();
   if (!idxSnap.exists || idxSnap.data().active === false) {
-    await recordAttempt({ uid, outcome: 'invalid_code', method: method || 'unknown', ...fp });
+    await recordAttempt({ uid, outcome: 'invalid_code', method, ...fp });
     throw new HttpsError('not-found', 'That code is not valid.');
   }
 
@@ -109,12 +139,23 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
     throw new HttpsError('failed-precondition', 'Generate your board before verifying a visit.');
   }
   if (!board.cells.includes(businessId)) {
-    await recordAttempt({ uid, businessId, outcome: 'not_on_board', method: method || 'unknown', ...fp });
+    await recordAttempt({ uid, businessId, outcome: 'not_on_board', method, ...fp });
     throw new HttpsError('failed-precondition', `${biz.name} is not on your board.`);
   }
 
   let distanceM = null;
-  if (validCoords(biz.lat, biz.lng)) {
+  const rule = locationRule(biz);
+  if (rule === 'no_location') {
+    // A storefront with no pin. Skipping the geofence here made its code work
+    // from anywhere, so refuse it, and record it so the chamber can see which
+    // business needs its address fixed. Not the player's fault, so say so.
+    await recordAttempt({
+      uid, businessId, outcome: 'business_no_location', method, ...fp,
+    });
+    logger.warn('business_no_location', { businessId, businessName: biz.name || null });
+    throw new HttpsError('failed-precondition', NO_LOCATION_MESSAGE);
+  }
+  if (rule === 'geofence') {
     if (!validCoords(lat, lng)) {
       throw new HttpsError('failed-precondition',
         'Location required. Turn on GPS, wait a moment, then try again.');
@@ -123,7 +164,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
     if (distanceM > GEOFENCE_M) {
       await recordAttempt({
         uid, businessId, outcome: 'out_of_range', distanceM,
-        reportedLat: lat, reportedLng: lng, method: method || 'unknown', ...fp,
+        reportedLat: lat, reportedLng: lng, method, ...fp,
       });
       throw new HttpsError('failed-precondition',
         `You need to be at ${biz.name} to verify. You are ${distanceM}m away.`);
@@ -141,7 +182,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
   const completionRef = db().collection('completions')
     .doc(completionIdFor(event.id, uid, businessId));
   try {
-    await completionRef.create({
+    await createCompletion(completionRef, {
       userId: uid,
       businessId,
       eventId: event.id,
@@ -149,7 +190,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
       userName: profile.displayName || '',
       timestamp: FieldValue.serverTimestamp(),
       timestampIso: new Date().toISOString(),
-      method: method || 'unknown',
+      method,
       distanceM,
       reportedLat: validCoords(lat, lng) ? lat : null,
       reportedLng: validCoords(lat, lng) ? lng : null,
@@ -233,7 +274,8 @@ exports.adminGrantCompletion = onCall(callableOpts(), async (request) => {
   const ref = db().collection('completions')
     .doc(completionIdFor(grantEvent.id, userId, businessId));
   try {
-    await ref.create({
+    // The fingerprint here is the staff member's, and goes to evidence too.
+    await createCompletion(ref, {
       userId,
       businessId,
       eventId: grantEvent.id,

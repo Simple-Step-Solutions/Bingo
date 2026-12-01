@@ -2,6 +2,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue } = require('firebase-admin/firestore');
 const { db } = require('./db');
+const { clientIp } = require('./clientIp');
 
 /**
  * Caller helpers shared by every callable.
@@ -91,15 +92,21 @@ const writeAudit = async (entry) => {
   });
 };
 
-/** Request fingerprint recorded on completions and sensitive actions. */
+/**
+ * Request fingerprint recorded on completions and sensitive actions.
+ *
+ * The IP comes from clientIp, never rawRequest.ip: with 'trust proxy' on, that
+ * is the leftmost X-Forwarded-For entry, which the caller writes themselves.
+ * Every per-IP rate limit (peekInvite, logClientIssue) keys off fp.ip, so this
+ * one helper is what keeps those limits from being sidestepped.
+ */
 const fingerprint = (request) => ({
-  ip: (request.rawRequest && (request.rawRequest.ip
-    || request.rawRequest.headers['x-forwarded-for'])) || null,
+  ip: clientIp(request),
   userAgent: (request.rawRequest && request.rawRequest.headers['user-agent']) || null,
   appCheck: request.app ? 'verified' : 'absent',
 });
 
 module.exports = {
   requireAuth, requireVerifiedEmail, requireRole, roleOf, RANK,
-  writeAudit, fingerprint,
+  writeAudit, fingerprint, clientIp,
 };
