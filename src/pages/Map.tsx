@@ -12,9 +12,12 @@ interface MapProps {
 }
 
 export const Map: React.FC<MapProps> = ({ user, businesses }) => {
-  const towns = Array.from(new Set(businesses.map(b => b.town))).map(name => ({ id: name, name }));
+  // A business with no town (CSV import writes '') must not become a pill:
+  // '' is also the "All" value, so it rendered as a second, blank, selected pill.
+  const towns = Array.from(new Set(businesses.map(b => b.town?.trim()).filter((t): t is string => !!t)))
+    .map(name => ({ id: name, name }));
   const [town, setTown] = useState('');
-  const filteredBusinesses = town ? businesses.filter(b => b.town === town) : businesses;
+  const filteredBusinesses = town ? businesses.filter(b => b.town?.trim() === town) : businesses;
 
   // Marker images ship with the leaflet package; see lib/leafletIcons.
   useEffect(() => { applyLeafletDefaultIcons(); }, []);
@@ -105,8 +108,10 @@ export const Map: React.FC<MapProps> = ({ user, businesses }) => {
                     <MapPin size={12} className="shrink-0 mt-0.5" /> {biz.address}
                   </p>
                 )}
+                {/* Online-only members have no address, so there is nowhere to route to. */}
+                {biz.address?.trim() && (
                 <div className="flex gap-2">
-                  <a 
+                  <a
                     href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(biz.address)}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -116,6 +121,7 @@ export const Map: React.FC<MapProps> = ({ user, businesses }) => {
                     <Navigation size={12} /> Directions
                   </a>
                 </div>
+                )}
               </div>
             ))
           )}
