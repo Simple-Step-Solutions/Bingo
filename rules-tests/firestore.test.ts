@@ -387,6 +387,38 @@ describe('boards are server-owned', () => {
     const db = authed('chamber1');
     await assertSucceeds(getDoc(doc(db, 'boards/player1')));
   });
+
+  test('THE PROFILE BOARD: a player cannot write a board onto their own profile', async () => {
+    // ensureBoard used to copy users/{uid}.bingoBoard into boards/, so a
+    // one-square board written here won the game on a single scan.
+    const db = authed('player1');
+    await assertFails(updateDoc(doc(db, 'users/player1'), { bingoBoard: ['bizA'] }));
+    await assertFails(updateDoc(doc(db, 'users/player1'), {
+      bingoBoard: ['bizA', 'FREE', 'bizB', 'x', 'x', 'x', 'x', 'x', 'x'],
+    }));
+    await assertFails(updateDoc(doc(db, 'users/player1'), { boardSize: 1 }));
+  });
+
+  test('nor smuggle one in during role selection', async () => {
+    const db = authed('newbie');
+    await assertFails(updateDoc(doc(db, 'users/newbie'), {
+      role: 'player', roleSelected: true, bingoBoard: ['bizA'],
+    }));
+  });
+
+  test('the Profile reset button can still clear the old board field', async () => {
+    const db = authed('player1');
+    await assertSucceeds(setDoc(doc(db, 'users/player1'),
+      { bingoBoard: [], onboardingComplete: false }, { merge: true }));
+  });
+
+  test('an account still carrying an old board can edit other fields', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users/player1'), { bingoBoard: ['bizA', 'bizB'] });
+    });
+    const db = authed('player1');
+    await assertSucceeds(updateDoc(doc(db, 'users/player1'), { displayName: 'Still Me' }));
+  });
 });
 
 describe('business codes are unguessable', () => {
@@ -539,6 +571,23 @@ describe('PII exposure', () => {
     await assertSucceeds(
       getDocs(query(collection(db, 'raffle_entries'), where('userId', '==', 'player1'))),
     );
+  });
+
+  test('THE RAFFLE STUFFING: a player cannot write raffle entries directly', async () => {
+    // The draw picks per entry, so unlimited client creates bought unlimited
+    // odds with no completions. enterRaffle is the only way in now.
+    const db = authed('player1');
+    await assertFails(addDoc(collection(db, 'raffle_entries'), {
+      userId: 'player1', userName: 'x', userEmail: 'x',
+    }));
+    await assertFails(setDoc(doc(db, 'raffle_entries/legacy_player1'), { userId: 'player1' }));
+    await assertFails(updateDoc(doc(db, 'raffle_entries/r1'), { userName: 'renamed' }));
+  });
+
+  test('chamber still cannot add raffle entries by hand, but can remove them', async () => {
+    const db = authed('chamber1');
+    await assertFails(addDoc(collection(db, 'raffle_entries'), { userId: 'chamber1' }));
+    await assertSucceeds(deleteDoc(doc(db, 'raffle_entries/r1')));
   });
 
   test('a player cannot query another user raffle entries', async () => {

@@ -13,12 +13,13 @@ const { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor } = requir
 const GEOFENCE_M = 500;
 
 /**
- * Read the caller's board, tolerating both shapes during the rollout.
+ * Read the caller's board. Only boards/, which no client can write.
  *
- * boards/{uid} is authoritative once ensureBoard has run. users/{uid}.bingoBoard
- * is the legacy location and stays readable until every client has been on the
- * new bundle for a release, because the PWA caches its own JavaScript and a
- * player who has not reopened the app is still running the old one.
+ * This used to fall back to users/{uid}.bingoBoard, which the player could
+ * write, so a hand-written 1x1 board won on a single scan. Every client since
+ * Aug 2026 calls ensureBoard before it can verify a visit, and ensureBoard
+ * carries a genuine legacy board over into boards/, so nothing real relied on
+ * the fallback.
  */
 const loadBoard = async (uid, eventId) => {
   const boardSnap = await db().collection('boards').doc(boardIdFor(eventId, uid)).get();
@@ -37,12 +38,6 @@ const loadBoard = async (uid, eventId) => {
         return { cells: d.cells, size: d.size || Math.sqrt(d.cells.length) };
       }
     }
-  }
-
-  const userSnap = await db().collection('users').doc(uid).get();
-  const u = userSnap.exists ? userSnap.data() : null;
-  if (u && Array.isArray(u.bingoBoard) && u.bingoBoard.length) {
-    return { cells: u.bingoBoard, size: u.boardSize || Math.sqrt(u.bingoBoard.length) };
   }
   return null;
 };

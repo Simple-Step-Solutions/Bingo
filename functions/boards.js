@@ -1,9 +1,10 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { FieldValue } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 
 const { db, callableOpts } = require('./lib/db');
 const { requireVerifiedEmail, requireRole, writeAudit } = require('./lib/guards');
-const { generateBingoBoard, businessesNeededFor } = require('./lib/board');
+const { generateBingoBoard, businessesNeededFor, migratableLegacyBoard } = require('./lib/board');
 const { getActiveEvent, boardIdFor } = require('./lib/events');
 
 /**
@@ -67,18 +68,25 @@ exports.ensureBoard = onCall(callableOpts({ maxInstances: 20 }), async (request)
   const profile = userSnap.data();
   if (!profile.town) throw new HttpsError('failed-precondition', 'Choose your town first.');
 
-  // Carry a legacy board over rather than reshuffling it. A player midway
-  // through the game keeps the squares they have been walking to.
-  if (Array.isArray(profile.bingoBoard) && profile.bingoBoard.length) {
+  // Carry a genuine legacy board over rather than reshuffling it, so a player
+  // midway through keeps the squares they have been walking to. Only accounts
+  // older than server-side boards qualify: the profile field was
+  // player-writable, and copying it blindly let a new account write itself a
+  // one-square board. Anything else gets a fresh server-built board.
+  const accountCreatedMs = profile.bingoBoard && profile.bingoBoard.length
+    ? Date.parse((await getAuth().getUser(uid)).metadata.creationTime)
+    : NaN;
+  const legacy = migratableLegacyBoard(profile, accountCreatedMs);
+  if (legacy) {
     const migrated = {
-      cells: profile.bingoBoard,
-      size: profile.boardSize || Math.sqrt(profile.bingoBoard.length),
+      cells: legacy.cells,
+      size: legacy.size,
       userId: uid,
       eventId: event.id,
       town: profile.town,
       generatedAt: FieldValue.serverTimestamp(),
       version: 1,
-      incomplete: profile.bingoBoard.includes('EMPTY'),
+      incomplete: legacy.cells.includes('EMPTY'),
       migratedFromUserDoc: true,
     };
     await db().collection('boards').doc(boardId).set(migrated);

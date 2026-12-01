@@ -5,6 +5,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { db, callableOpts } = require('./lib/db');
 const { requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { randomInt } = require('./lib/board');
+const { uniqueEntrants } = require('./lib/raffle');
 
 const ROLES = ['player', 'business', 'chamber', 'admin'];
 
@@ -92,7 +93,10 @@ exports.drawRaffleWinner = onCall(callableOpts(), async (request) => {
   const previousWinners = await db().collection('winners').get();
   const alreadyWon = new Set(previousWinners.docs.map(d => d.data().userId));
 
-  const eligible = entriesSnap.docs.filter(d => !alreadyWon.has(d.data().userId));
+  // One ticket per player. Picking per entry document let anyone who had
+  // written extra entries (possible before enterRaffle) multiply their odds.
+  const eligible = uniqueEntrants(entriesSnap.docs.map(d => ({ ...d.data(), _doc: d })), alreadyWon)
+    .map(e => e._doc);
   if (eligible.length === 0) {
     throw new HttpsError('failed-precondition', 'Everyone in the pool has already won.');
   }
