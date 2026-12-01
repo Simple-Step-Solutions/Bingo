@@ -19,7 +19,7 @@ import {
 import { readFileSync } from 'node:fs';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, getDocs, addDoc, query, where, serverTimestamp,
+  collection, getDocs, addDoc, query, where, orderBy, limit, serverTimestamp,
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'sss-hvgcc-bingo-rules-test';
@@ -154,7 +154,18 @@ beforeEach(async () => {
     });
 
     await setDoc(doc(db, 'settings/global'), { boardSize: 3, difficulty: 50 });
-    await setDoc(doc(db, 'notifications/n1'), { userId: 'all', message: 'hi', type: 'info' });
+    await setDoc(doc(db, 'notifications/n1'), {
+      userId: 'all', message: 'hi', type: 'info', timestamp: '2026-11-01T00:00:00.000Z',
+    });
+    // Personal ones name a business, which is exactly what must not leak.
+    await setDoc(doc(db, 'notifications/n2'), {
+      userId: 'player2', message: 'You now manage Cafe A.', type: 'info',
+      timestamp: '2026-11-02T00:00:00.000Z',
+    });
+    await setDoc(doc(db, 'notifications/n3'), {
+      userId: 'player1', message: 'Your claim was approved.', type: 'info',
+      timestamp: '2026-11-03T00:00:00.000Z',
+    });
   });
 });
 
@@ -793,6 +804,62 @@ describe('notifications', () => {
     await assertSucceeds(addDoc(collection(db, 'notifications'), {
       userId: 'all', message: 'Game starts Saturday', type: 'game',
     }));
+  });
+
+  // The exact query useNotifications runs, ordered and unordered (the
+  // fallback while the composite index builds).
+  const mine = (db: ReturnType<typeof authed>, uid: string) =>
+    query(collection(db, 'notifications'), where('userId', 'in', ['all', uid]));
+
+  test('a player reads broadcasts and their own, and nothing else', async () => {
+    const db = authed('player1');
+    const ordered = await assertSucceeds(getDocs(
+      query(mine(db, 'player1'), orderBy('timestamp', 'desc'), limit(50)),
+    ));
+    assert.deepEqual(ordered.docs.map(d => d.id), ['n3', 'n1']);
+    const unordered = await assertSucceeds(getDocs(mine(db, 'player1')));
+    assert.deepEqual(unordered.docs.map(d => d.id).sort(), ['n1', 'n3']);
+  });
+
+  test('a business owner gets the same scoped view', async () => {
+    const db = authed('bizowner');
+    const snap = await assertSucceeds(getDocs(mine(db, 'bizowner')));
+    assert.deepEqual(snap.docs.map(d => d.id), ['n1']);
+  });
+
+  test('the unfiltered listener an old cached client runs is refused for a player', async () => {
+    const db = authed('player1');
+    await assertFails(getDocs(
+      query(collection(db, 'notifications'), orderBy('timestamp', 'desc'), limit(50)),
+    ));
+    await assertFails(getDocs(collection(db, 'notifications')));
+  });
+
+  test('a player cannot ask for someone else by name', async () => {
+    const db = authed('player1');
+    await assertFails(getDocs(query(collection(db, 'notifications'), where('userId', '==', 'player2'))));
+    await assertFails(getDocs(query(collection(db, 'notifications'), where('userId', 'in', ['all', 'player2']))));
+    await assertFails(getDoc(doc(db, 'notifications/n2')));
+  });
+
+  test('a player can open a broadcast or their own by id', async () => {
+    const db = authed('player1');
+    await assertSucceeds(getDoc(doc(db, 'notifications/n1')));
+    await assertSucceeds(getDoc(doc(db, 'notifications/n3')));
+  });
+
+  test('chamber staff still read everything, by claim or by document', async () => {
+    for (const db of [authed('chamber1'), authedAs('claimchamber', { role: 'chamber' })]) {
+      const snap = await assertSucceeds(getDocs(
+        query(collection(db, 'notifications'), orderBy('timestamp', 'desc'), limit(50)),
+      ));
+      assert.deepEqual(snap.docs.map(d => d.id), ['n3', 'n2', 'n1']);
+    }
+  });
+
+  test('signed-out visitors read nothing, not even broadcasts', async () => {
+    const db = env.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(db, 'notifications/n1')));
   });
 });
 

@@ -334,13 +334,26 @@ service cloud.firestore {
 
     // ===============================================================
     // Notifications
-    // Read stays open to all authenticated users for now because
-    // Navbar.tsx listens unfiltered. Scoped to ['all', uid] one
-    // release after that client change ships.
+    //
+    // A personal notification ("You now manage Cafe A") names a
+    // business, so an open read let any account map other accounts to
+    // the businesses they run. Everyone but chamber staff reads only
+    // broadcasts (userId 'all') and their own. The client queries
+    // where('userId', 'in', ['all', uid]), which is what lets the rules
+    // prove a list query safe; an unfiltered query is refused outright.
+    //
+    // An older cached client still listens unfiltered. For a player
+    // that listener now fails with permission-denied, which it already
+    // catches and logs, so the bell is empty until the new bundle
+    // loads. Chamber staff are unaffected, since they can read all.
     // ===============================================================
 
     match /notifications/{notificationId} {
-      allow read:   if isAuthenticated();
+      allow read:   if isAuthenticated() && (
+        resource.data.userId == 'all'
+        || resource.data.userId == request.auth.uid
+        || isChamber()
+      );
       allow create: if isChamber();
       allow delete: if isChamber();
     }

@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutGrid, MapPin, Store, Settings as SettingsIcon, LogOut, Ticket, UserCircle, Bell, X, Info, Trophy, Ticket as TicketIcon, Gamepad2, ChevronRight } from 'lucide-react';
-import { UserProfile, AppSettings, Notification } from '../../types';
-import { signOut } from 'firebase/auth';
-import { auth, db } from '../../firebase';
+import { UserProfile, AppSettings } from '../../types';
+import { db } from '../../firebase';
+import { signOutAndClearCache } from '../../lib/signOut';
 import { NotificationBell } from '../NotificationBell';
-import { collection, query, limit, orderBy, onSnapshot, updateDoc, doc } from 'firebase/firestore';
+import { updateDoc, doc } from 'firebase/firestore';
+import { useNotifications } from '../../hooks/useNotifications';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface NavbarProps {
@@ -27,25 +28,14 @@ const TYPE_COLOR: Record<string, string> = {
   game: 'text-green-600 bg-green-50',
 };
 
+const handleSignOut = () => {
+  signOutAndClearCache().catch(err => console.error('Sign out failed:', err));
+};
+
 const MobileAccountMenu: React.FC<{ user: UserProfile }> = ({ user }) => {
   const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const notifications = useNotifications(user.uid);
   const lastReadAt = user.lastReadAt || '1970-01-01T00:00:00.000Z';
-
-  useEffect(() => {
-    // Newest 50, ordered server-side. This previously used a bare limit(100)
-    // with a comment claiming orderBy would need an index -- it does not, a
-    // single-field index is created automatically. Without the ordering
-    // Firestore returns the first 100 documents by ID, so once the collection
-    // passed 100 notifications the newest ones could stop appearing entirely.
-    const q = query(collection(db, 'notifications'), orderBy('timestamp', 'desc'), limit(50));
-    return onSnapshot(q, snap => {
-      const all = snap.docs
-        .map(d => ({ id: d.id, ...d.data() } as Notification))
-        .filter(n => n.userId === 'all' || n.userId === user.uid);
-      setNotifications(all);
-    }, err => console.error('Notification snapshot error:', err));
-  }, [user.uid]);
 
   const unread = notifications.filter(n => n.timestamp > lastReadAt).length;
 
@@ -154,7 +144,7 @@ const MobileAccountMenu: React.FC<{ user: UserProfile }> = ({ user }) => {
               {/* Sign out */}
               <div className="px-6 mt-5">
                 <button
-                  onClick={() => signOut(auth)}
+                  onClick={handleSignOut}
                   className="w-full flex items-center justify-center gap-2 p-4 text-red-500 hover:bg-red-50 rounded-2xl transition-colors text-sm font-bold border border-red-100"
                 >
                   <LogOut size={16} />
@@ -265,7 +255,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, settings }) => {
           </div>
         </Link>
         <button
-          onClick={() => signOut(auth)}
+          onClick={handleSignOut}
           className="p-3 text-neutral-500 hover:text-red-600 hover:bg-red-50 rounded-2xl transition-all"
           title="Sign Out"
           aria-label="Sign out"
