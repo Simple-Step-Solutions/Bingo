@@ -7,7 +7,7 @@ const { codeKey } = require('./lib/codes');
 const { distanceMeters, validCoords } = require('./lib/geo');
 const { requireVerifiedEmail, requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { consume } = require('./lib/ratelimit');
-const { normalizeMethod } = require('./lib/visitRecord');
+const { normalizeMethod, locationRule, NO_LOCATION_MESSAGE } = require('./lib/visitRecord');
 const { checkBingo } = require('./lib/board');
 const { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor } = require('./lib/events');
 
@@ -117,7 +117,18 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
   }
 
   let distanceM = null;
-  if (validCoords(biz.lat, biz.lng)) {
+  const rule = locationRule(biz);
+  if (rule === 'no_location') {
+    // A storefront with no pin. Skipping the geofence here made its code work
+    // from anywhere, so refuse it, and record it so the chamber can see which
+    // business needs its address fixed. Not the player's fault, so say so.
+    await recordAttempt({
+      uid, businessId, outcome: 'business_no_location', method, ...fp,
+    });
+    logger.warn('business_no_location', { businessId, businessName: biz.name || null });
+    throw new HttpsError('failed-precondition', NO_LOCATION_MESSAGE);
+  }
+  if (rule === 'geofence') {
     if (!validCoords(lat, lng)) {
       throw new HttpsError('failed-precondition',
         'Location required. Turn on GPS, wait a moment, then try again.');

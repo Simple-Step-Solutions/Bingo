@@ -123,8 +123,11 @@ export const CSVImport: React.FC<CSVImportProps> = ({ businesses, towns }) => {
       const row = rows[i];
       setProgress(`Adding ${i + 1} of ${rows.length}: ${row.name}`);
       try {
-        let lat = 0;
-        let lng = 0;
+        // null, not 0, when there is no pin. 0,0 is a real point (off the coast
+        // of Africa) and looks like a location to anything that does not know
+        // the convention. Every reader treats a falsy lat/lng as "no pin".
+        let lat: number | null = null;
+        let lng: number | null = null;
         if (!row.online && row.address) {
           const coords = await geocodeAddress(row.address);
           if (coords) ({ lat, lng } = coords);
@@ -290,7 +293,7 @@ export const CSVImport: React.FC<CSVImportProps> = ({ businesses, towns }) => {
             {result.unplaced.length > 0 && (
               <p>
                 <span className="font-bold text-orange-700">No map pin yet:</span> {result.unplaced.join(', ')}.
-                {' '}Their address could not be found, so the app cannot check that a player is there. Edit each one
+                {' '}Their address could not be found, so players cannot verify a visit there yet. Edit each one
                 and pick the address from the suggestions.
               </p>
             )}

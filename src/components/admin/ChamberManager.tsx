@@ -798,7 +798,7 @@ export const ChamberManager: React.FC<ChamberManagerProps> = ({ businesses, town
                 <AddressSearch onSelect={(lat, lng, address) => setNewBiz({...newBiz, lat, lng, address})} />
                 {editingId && newBiz.address && (!newBiz.lat || !newBiz.lng) && (
                   <p className="text-xs text-orange-700 mt-2">
-                    No map pin for "{newBiz.address}", so the app cannot check that players are there. Search for the address above and pick it from the list.
+                    No map pin for "{newBiz.address}", so players cannot verify a visit here yet. Search for the address above and pick it from the list.
                   </p>
                 )}
               </div>
