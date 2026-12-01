@@ -106,6 +106,13 @@ export interface AppSettings {
   chamberName?: string;
   chamberLogoUrl?: string;
   gamePaused?: boolean;
+  /**
+   * The window of the game while there is no activeEventId (the synthetic
+   * legacy event). ISO instants; absent or null means no limit. Visits are
+   * refused outside it by verifyVisit. Set from the Game Master panel.
+   */
+  gameStartsAt?: string | null;
+  gameEndsAt?: string | null;
   businessCategories?: string[];
 }
 

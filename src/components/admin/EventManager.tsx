@@ -10,6 +10,7 @@ import {
   CalendarDays, Play, Pause, Archive, Plus, Loader2, AlertTriangle,
   RotateCw, Copy, Check, Download,
 } from 'lucide-react';
+import { toLocalInput, fromLocalInput } from '../../lib/gameWindow';
 
 interface EventManagerProps {
   settings: AppSettings;
@@ -22,18 +23,6 @@ const STATUS_STYLES: Record<string, string> = {
   paused: 'bg-orange-50 text-orange-700 border-orange-200',
   archived: 'bg-neutral-100 text-neutral-500 border-neutral-200',
 };
-
-/** `2026-09-15T18:00` for a datetime-local input, in the browser's timezone. */
-const toLocalInput = (iso: string | null | undefined): string => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
-const fromLocalInput = (value: string): string | null =>
-  (value ? new Date(value).toISOString() : null);
 
 const formatWindow = (e: GameEvent): string => {
   const fmt = (v?: string | null) =>
