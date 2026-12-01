@@ -57,6 +57,19 @@ export interface EmailAuthError {
  */
 const NO_MATCH = new Set(['auth/invalid-credential', 'auth/user-not-found', 'auth/wrong-password', 'auth/invalid-login-credentials']);
 
+/**
+ * Minimum length for a NEW password (sign-up and change password). Firebase
+ * itself only enforces 6. Sign-in is not checked, so anyone who already has a
+ * shorter password can still get in.
+ */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** Why a new password will not do, or null if it is fine. */
+export const newPasswordProblem = (password: string): string | null =>
+  password.length < MIN_PASSWORD_LENGTH
+    ? `Pick a password of at least ${MIN_PASSWORD_LENGTH} characters.`
+    : null;
+
 export const emailAuthError = (code: string | undefined, mode: EmailAuthMode): EmailAuthError => {
   if (mode === 'signin' && code && NO_MATCH.has(code)) {
     return {
@@ -68,7 +81,7 @@ export const emailAuthError = (code: string | undefined, mode: EmailAuthMode): E
     case 'auth/email-already-in-use':
       return { text: 'This email already has an account. Sign in instead.', switchTo: 'email-signin' };
     case 'auth/weak-password':
-      return { text: 'Pick a password of at least 6 characters.' };
+      return { text: `Pick a password of at least ${MIN_PASSWORD_LENGTH} characters.` };
     case 'auth/invalid-email':
       return { text: 'That email address does not look right. Check it and try again.' };
     case 'auth/too-many-requests':

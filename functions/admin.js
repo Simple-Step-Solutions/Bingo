@@ -6,7 +6,7 @@ const { db, callableOpts } = require('./lib/db');
 const { requireRole, writeAudit, fingerprint } = require('./lib/guards');
 const { randomInt } = require('./lib/board');
 const { uniqueEntrants } = require('./lib/raffle');
-const { getActiveEvent, boardIdFor } = require('./lib/events');
+const { getActiveEvent, boardIdFor, winIdCandidates } = require('./lib/events');
 const { withEvidence } = require('./lib/visitRecord');
 
 const ROLES = ['player', 'business', 'chamber', 'admin'];
@@ -151,16 +151,28 @@ exports.redeemWin = onCall(callableOpts(), async (request) => {
     throw new HttpsError('invalid-argument', 'userId is required.');
   }
 
-  const ref = db().collection('wins').doc(userId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'That player has no recorded bingo.');
-  if (snap.data().redeemed) throw new HttpsError('failed-precondition', 'Already redeemed.');
+  // Wins are keyed {eventId}_{uid} once events exist. This used to read only
+  // wins/{uid}, so a real season's win could never be redeemed. Try this
+  // event's id first, then the bare uid a pre-event win was written under.
+  const event = await getActiveEvent();
+  const candidates = winIdCandidates(event.id, userId);
 
-  await ref.update({
-    redeemed: true,
-    redeemedBy: uid,
-    redeemedAt: FieldValue.serverTimestamp(),
-    redeemNotes: typeof notes === 'string' ? notes.slice(0, 500) : null,
+  // In a transaction, so two staff tapping Redeem at once cannot both succeed
+  // and hand the prize out twice.
+  const redeemed = await db().runTransaction(async (tx) => {
+    const snaps = await Promise.all(candidates.map(id => tx.get(db().collection('wins').doc(id))));
+    // Ownership is in the data as well as the id, as the rules check it.
+    const mine = snaps.filter(s => s.exists && (s.data().userId || s.id) === userId);
+    if (!mine.length) throw new HttpsError('not-found', 'That player has no recorded bingo.');
+    const open = mine.find(s => !s.data().redeemed);
+    if (!open) throw new HttpsError('failed-precondition', 'Already redeemed.');
+    tx.update(open.ref, {
+      redeemed: true,
+      redeemedBy: uid,
+      redeemedAt: FieldValue.serverTimestamp(),
+      redeemNotes: typeof notes === 'string' ? notes.slice(0, 500) : null,
+    });
+    return open;
   });
 
   await writeAudit({
@@ -169,8 +181,8 @@ exports.redeemWin = onCall(callableOpts(), async (request) => {
     actorRole: role,
     action: 'redeem_win',
     targetUid: userId,
-    targetEmail: snap.data().userEmail || '',
-    details: { prize: snap.data().prize || null },
+    targetEmail: redeemed.data().userEmail || '',
+    details: { winId: redeemed.id, prize: redeemed.data().prize || null },
   });
 
   return { ok: true };

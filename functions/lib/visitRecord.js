@@ -49,8 +49,14 @@ const NO_LOCATION_MESSAGE =
  * browser and GPS fix. They live in completion_evidence/{completionId}
  * instead, readable by the chamber only. Completions written before the split
  * still carry them until scripts/move-completion-evidence.js has run.
+ *
+ * grantReason is the staff note on a manual check-in ("dead phone", "said
+ * they forgot their ID"). It is about the player, written for the chamber, and
+ * an owner has no need to read it. method 'chamber_override' and grantedBy
+ * stay on the completion, so the owner still sees that staff approved it. The
+ * reason is also in the audit log.
  */
-const EVIDENCE_FIELDS = ['ip', 'userAgent', 'appCheck', 'reportedLat', 'reportedLng'];
+const EVIDENCE_FIELDS = ['ip', 'userAgent', 'appCheck', 'reportedLat', 'reportedLng', 'grantReason'];
 
 /** Split a full visit record into what owners may see and what they may not. */
 const splitEvidence = (record) => {

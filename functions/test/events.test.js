@@ -75,3 +75,16 @@ test('toMillis accepts the shapes Firestore actually hands back', () => {
   assert.equal(toMillis('not a date'), null);
   assert.equal(toMillis(undefined), null);
 });
+
+const { winIdFor, winIdCandidates } = require('../lib/events');
+
+test('win ids follow the board id shape that verifyVisit writes', () => {
+  assert.equal(winIdFor('legacy', 'u1'), 'u1');
+  assert.equal(winIdFor('spring27', 'u1'), 'spring27_u1');
+});
+
+test('redeemWin looks for this season first, then a pre-event win', () => {
+  // The old lookup was wins/{uid} only, which a real season never writes.
+  assert.deepEqual(winIdCandidates('spring27', 'u1'), ['spring27_u1', 'u1']);
+  assert.deepEqual(winIdCandidates('legacy', 'u1'), ['u1']);
+});

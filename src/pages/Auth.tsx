@@ -17,7 +17,7 @@ import { InstallButton } from '../components/InstallButton';
 import { OpenInBrowser } from '../components/OpenInBrowser';
 import { currentBrowser } from '../lib/browserEnv';
 import { reportIssue, errorParts, type IssueKind, type IssueDetails } from '../lib/clientLog';
-import { friendlyAuthError, shouldRetryWithRedirect, emailAuthError, resendVerificationError, type EmailAuthError } from '../lib/authErrors';
+import { friendlyAuthError, shouldRetryWithRedirect, emailAuthError, resendVerificationError, newPasswordProblem, type EmailAuthError } from '../lib/authErrors';
 
 interface AuthProps {
   onAuthSuccess: () => void;
@@ -190,6 +190,11 @@ export const Auth: React.FC<AuthProps> = () => {
     e.preventDefault();
     if (!displayName) {
       setError('Please enter your name.');
+      return;
+    }
+    const pwProblem = newPasswordProblem(password);
+    if (pwProblem) {
+      setError(pwProblem);
       return;
     }
     setLoading(true);
