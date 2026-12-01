@@ -118,6 +118,21 @@ const boardIdFor = (eventId, uid) => (eventId === 'legacy' ? uid : `${eventId}_$
 const completionIdFor = (eventId, uid, businessId) =>
   (eventId === 'legacy' ? `${uid}_${businessId}` : `${eventId}_${uid}_${businessId}`);
 
+/**
+ * Win document id. Same shape as the board id: bare uid for the legacy event,
+ * {eventId}_{uid} once events exist. verifyVisit writes it and redeemWin reads
+ * it, so both must use this rather than spelling the rule out twice.
+ */
+const winIdFor = boardIdFor;
+
+/**
+ * Where to look for a player's win, most likely first: this event's id, then
+ * the bare uid a pre-event win was written under. Deduplicated, because for
+ * the legacy event the two are the same.
+ */
+const winIdCandidates = (eventId, uid) => [...new Set([winIdFor(eventId, uid), uid])];
+
 module.exports = {
-  getActiveEvent, legacyEventFromSettings, eventBlockReason, boardIdFor, completionIdFor, toMillis,
+  getActiveEvent, legacyEventFromSettings, eventBlockReason, boardIdFor, completionIdFor,
+  winIdFor, winIdCandidates, toMillis,
 };

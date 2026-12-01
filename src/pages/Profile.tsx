@@ -3,6 +3,7 @@ import { collection, query, where, onSnapshot, doc, setDoc } from 'firebase/fire
 import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { signOutAndClearCache } from '../lib/signOut';
+import { newPasswordProblem } from '../lib/authErrors';
 import { UserProfile, Completion } from '../types';
 import { checkBingo } from '../services/bingoService';
 import { motion } from 'motion/react';
@@ -60,7 +61,8 @@ export const Profile: React.FC<ProfileProps> = ({ user }) => {
     e.preventDefault();
     setPwError('');
     if (newPassword !== confirmPassword) { setPwError('New passwords do not match.'); return; }
-    if (newPassword.length < 6) { setPwError('Password must be at least 6 characters.'); return; }
+    const pwProblem = newPasswordProblem(newPassword);
+    if (pwProblem) { setPwError(pwProblem); return; }
     const currentUser = auth.currentUser;
     if (!currentUser || !currentUser.email) return;
     setPwLoading(true);

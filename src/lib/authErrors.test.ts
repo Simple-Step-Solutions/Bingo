@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { friendlyAuthError, shouldRetryWithRedirect, emailAuthError, resendVerificationError } from './authErrors';
+import { friendlyAuthError, shouldRetryWithRedirect, emailAuthError, resendVerificationError, newPasswordProblem } from './authErrors';
 
 test('common Google failures get plain-English messages', () => {
   assert.match(friendlyAuthError('auth/popup-blocked'), /pop-up/i);
@@ -50,7 +50,7 @@ test('email failures never show the raw Firebase message', () => {
       assert.doesNotMatch(text, /firebase|auth\//i);
     }
   }
-  assert.match(emailAuthError('auth/weak-password', 'signup').text, /6 characters/);
+  assert.match(emailAuthError('auth/weak-password', 'signup').text, /8 characters/);
   assert.equal(emailAuthError('auth/too-many-requests', 'signin').switchTo, undefined);
 });
 
@@ -63,4 +63,10 @@ test('a throttled verification resend says the last email is still good', () => 
 test('any other failed verification resend still tells the player something', () => {
   assert.match(resendVerificationError('auth/network-request-failed'), /connect/i);
   assert.match(resendVerificationError(undefined), /try again/i);
+});
+
+test('new passwords need 8 characters', () => {
+  assert.match(newPasswordProblem('abc123') ?? '', /8 characters/);
+  assert.match(newPasswordProblem('1234567') ?? '', /8 characters/);
+  assert.equal(newPasswordProblem('12345678'), null);
 });

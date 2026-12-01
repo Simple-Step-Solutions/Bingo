@@ -11,7 +11,9 @@ const {
   normalizeMethod, locationRule, NO_LOCATION_MESSAGE, splitEvidence,
 } = require('./lib/visitRecord');
 const { checkBingo } = require('./lib/board');
-const { getActiveEvent, eventBlockReason, boardIdFor, completionIdFor } = require('./lib/events');
+const {
+  getActiveEvent, eventBlockReason, boardIdFor, completionIdFor, winIdFor,
+} = require('./lib/events');
 
 const GEOFENCE_M = 500;
 
@@ -214,8 +216,7 @@ exports.verifyVisit = onCall(callableOpts({ maxInstances: 40 }), async (request)
   const hasBingo = checkBingo(board.cells, completedIds, board.size);
 
   if (hasBingo) {
-    const winRef = db().collection('wins').doc(
-      event.id === 'legacy' ? uid : `${event.id}_${uid}`);
+    const winRef = db().collection('wins').doc(winIdFor(event.id, uid));
     try {
       await winRef.create({
         userId: uid,

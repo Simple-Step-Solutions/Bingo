@@ -73,13 +73,16 @@ test('owners still see who, when, how and how far', () => {
     ['businessId', 'distanceM', 'eventId', 'method', 'timestampIso', 'town', 'userId', 'userName']);
 });
 
-test('a staff grant keeps its attribution on the completion', () => {
+test('a staff grant keeps its attribution on the completion, the note goes to evidence', () => {
   const { completion, evidence } = splitEvidence({
     userId: 'u1', method: 'chamber_override', grantedBy: 'staff1', grantReason: 'dead phone',
     ip: '198.51.100.4', userAgent: 'x', appCheck: 'absent',
   });
+  assert.equal(completion.method, 'chamber_override');
   assert.equal(completion.grantedBy, 'staff1');
-  assert.equal(completion.grantReason, 'dead phone');
+  // Owners read completions; the staff note about the player is chamber-only.
+  assert.equal('grantReason' in completion, false);
+  assert.equal(evidence.grantReason, 'dead phone');
   assert.equal(evidence.ip, '198.51.100.4');
 });
 
