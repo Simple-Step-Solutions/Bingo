@@ -77,9 +77,10 @@ const ownedBySomeoneElse = async (businessId, uid) => {
 };
 
 /**
- * Tell every chamber and admin account a claim is waiting. Notifications are
- * readable by every signed-in user, so the message names the business only,
- * never the person asking.
+ * Tell every chamber and admin account a claim is waiting. Each one is
+ * addressed to a staff uid, and the rules keep a personal notification to its
+ * recipient (and chamber staff). The message still names the business only,
+ * never the person asking, since every chamber account can read it.
  */
 const notifyChamberOfClaim = async (businessName) => {
   const staff = await db().collection('users').where('role', 'in', ['chamber', 'admin']).get();
