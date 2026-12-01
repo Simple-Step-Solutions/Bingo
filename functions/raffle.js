@@ -51,7 +51,7 @@ exports.enterRaffle = onCall(callableOpts(), async (request) => {
       const mine = await tx.get(db().collection('raffle_entries').where('userId', '==', uid));
       const already = mine.docs.some(d => (d.data().eventId || 'legacy') === event.id);
       if (already) throw new HttpsError('already-exists', "You've already entered this raffle.");
-  
+
       tx.create(entryRef, {
         userId: uid,
         eventId: event.id,
