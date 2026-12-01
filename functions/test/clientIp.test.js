@@ -50,3 +50,17 @@ test('no raw request at all is null, not a throw', () => {
   assert.equal(clientIp(undefined), null);
   assert.equal(clientIp(req({})), null);
 });
+
+test('trailing internal hops are skipped, so players never share one bucket', () => {
+  assert.equal(clientIp(req({ 'x-forwarded-for': '203.0.113.7, 169.254.1.1' })), '203.0.113.7');
+  assert.equal(clientIp(req({ 'x-forwarded-for': '203.0.113.7, 10.0.0.2, 100.64.0.9' })), '203.0.113.7');
+  assert.equal(clientIp(req({ 'x-forwarded-for': '2001:db8::1, fd00::1' })), '2001:db8::1');
+});
+
+test('skipping internal hops never reaches past junk into client-chosen values', () => {
+  assert.equal(clientIp(req({ 'x-forwarded-for': '1.2.3.4, junk, 10.0.0.2' })), null);
+});
+
+test('a spoofed prefix still loses to the address Google appended', () => {
+  assert.equal(clientIp(req({ 'x-forwarded-for': '1.2.3.4, 203.0.113.7' })), '203.0.113.7');
+});

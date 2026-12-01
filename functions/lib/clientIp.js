@@ -33,12 +33,31 @@ const clean = (value) => {
   return ADDRESS.test(v) ? v.toLowerCase() : null;
 };
 
+// Private, loopback and link-local ranges. These are infrastructure hops, never
+// a player's public address. If Google ever appends one after the client
+// address, taking it would put every player in one shared rate-limit bucket
+// (and lock everyone out of invite links at once), so they are skipped.
+const INTERNAL = [
+  /^10\./, /^127\./, /^169\.254\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./,
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, // carrier-grade NAT, used inside GCP
+  /^::1$/, /^f[cd][0-9a-f]{2}:/i, /^fe[89ab][0-9a-f]:/i,
+];
+const isInternal = (ip) => INTERNAL.some(re => re.test(ip));
+
 const rightmostForwarded = (header) => {
   // Node joins repeated headers with ", ", but be tolerant of an array too.
   const joined = Array.isArray(header) ? header.join(',') : header;
   if (typeof joined !== 'string' || !joined.trim()) return null;
   const parts = joined.split(',').map(s => s.trim()).filter(Boolean);
-  return parts.length ? clean(parts[parts.length - 1]) : null;
+  // Walk back from the right past internal hops; the first public address is
+  // the one Google's front end saw. Stop at the first unparseable entry rather
+  // than reaching further left into client-controlled values.
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const ip = clean(parts[i]);
+    if (!ip) return null;
+    if (!isInternal(ip)) return ip;
+  }
+  return null;
 };
 
 const clientIp = (request) => {
