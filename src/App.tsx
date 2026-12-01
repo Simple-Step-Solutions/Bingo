@@ -6,6 +6,7 @@ import { auth, db } from './firebase';
 import { UserProfile, AppSettings, Business, Town } from './types';
 import { reportIssue, errorParts } from './lib/clientLog';
 import { resendVerificationError } from './lib/authErrors';
+import { signOutAndClearCache, reloadWhenSignedOutElsewhere } from './lib/signOut';
 
 // Pages
 import { Dashboard } from './pages/Dashboard';
@@ -61,6 +62,10 @@ function App() {
     document.documentElement.style.setProperty('--color-primary', primary);
     document.documentElement.style.setProperty('--color-accent', accent);
   }, [settings?.primaryColor, settings?.accentColor]);
+
+  // Another tab signing out deletes the offline cache, which shuts this tab's
+  // Firestore down for good. Start over on a fresh page when that happens.
+  useEffect(() => reloadWhenSignedOutElsewhere(), []);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -233,7 +238,10 @@ function App() {
               {resending ? 'Sending...' : 'Resend verification email'}
             </button>
             <button
-              onClick={() => { if (verifyPollRef.current) clearInterval(verifyPollRef.current); auth.signOut(); }}
+              onClick={() => {
+                if (verifyPollRef.current) clearInterval(verifyPollRef.current);
+                signOutAndClearCache().catch(err => console.error('Sign out failed:', err));
+              }}
               className="w-full text-neutral-400 py-2 text-xs font-bold uppercase tracking-widest hover:text-neutral-600 transition-colors"
             >
               Sign out

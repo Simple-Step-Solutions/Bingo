@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, doc, setDoc } from 'firebase/firestore';
-import { signOut, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { auth, db } from '../firebase';
+import { signOutAndClearCache } from '../lib/signOut';
 import { UserProfile, Completion } from '../types';
 import { checkBingo } from '../services/bingoService';
 import { motion } from 'motion/react';
@@ -87,7 +88,7 @@ export const Profile: React.FC<ProfileProps> = ({ user }) => {
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
-      await signOut(auth);
+      await signOutAndClearCache();
     } catch (err) {
       console.error('Sign out failed:', err);
       setSigningOut(false);

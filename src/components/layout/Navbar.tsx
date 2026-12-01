@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutGrid, MapPin, Store, Settings as SettingsIcon, LogOut, Ticket, UserCircle, Bell, X, Info, Trophy, Ticket as TicketIcon, Gamepad2, ChevronRight } from 'lucide-react';
 import { UserProfile, AppSettings } from '../../types';
-import { signOut } from 'firebase/auth';
-import { auth, db } from '../../firebase';
+import { db } from '../../firebase';
+import { signOutAndClearCache } from '../../lib/signOut';
 import { NotificationBell } from '../NotificationBell';
 import { updateDoc, doc } from 'firebase/firestore';
 import { useNotifications } from '../../hooks/useNotifications';
@@ -26,6 +26,10 @@ const TYPE_COLOR: Record<string, string> = {
   win: 'text-yellow-600 bg-yellow-50',
   raffle: 'text-purple-600 bg-purple-50',
   game: 'text-green-600 bg-green-50',
+};
+
+const handleSignOut = () => {
+  signOutAndClearCache().catch(err => console.error('Sign out failed:', err));
 };
 
 const MobileAccountMenu: React.FC<{ user: UserProfile }> = ({ user }) => {
@@ -140,7 +144,7 @@ const MobileAccountMenu: React.FC<{ user: UserProfile }> = ({ user }) => {
               {/* Sign out */}
               <div className="px-6 mt-5">
                 <button
-                  onClick={() => signOut(auth)}
+                  onClick={handleSignOut}
                   className="w-full flex items-center justify-center gap-2 p-4 text-red-500 hover:bg-red-50 rounded-2xl transition-colors text-sm font-bold border border-red-100"
                 >
                   <LogOut size={16} />
@@ -251,7 +255,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, settings }) => {
           </div>
         </Link>
         <button
-          onClick={() => signOut(auth)}
+          onClick={handleSignOut}
           className="p-3 text-neutral-500 hover:text-red-600 hover:bg-red-50 rounded-2xl transition-all"
           title="Sign Out"
           aria-label="Sign out"
